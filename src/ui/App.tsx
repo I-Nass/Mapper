@@ -7,7 +7,7 @@ import { TopNav, type TabId } from "./components/TopNav.tsx";
 import { markFirstRunSeen, shouldShowFirstRunNote } from "./firstRun.ts";
 import { Help } from "./views/Help.tsx";
 import { runScan, type ScanAuth } from "./scanBrowser.ts";
-import { runCrawl } from "./crawlBrowser.ts";
+import { runCrawl, type CrawlChoice } from "./crawlBrowser.ts";
 import type { CrawlResult } from "../core/discovery/crawler.ts";
 import { loadPersistedScan, persistScan } from "./data.ts";
 import { setBrowserScope } from "./guardedFetch.ts";
@@ -39,7 +39,7 @@ export function App() {
   const [scanning, setScanning] = useState(false);
   const [selectedRoute, setSelectedRoute] = useState<string | null>(null);
 
-  function handleStart(next: SessionView, auth?: ScanAuth) {
+  function handleStart(next: SessionView, auth?: ScanAuth, crawl?: CrawlChoice) {
     const all = [...sessions, next];
     setSessions(all);
     saveSessions(storage, all);
@@ -62,6 +62,8 @@ export function App() {
           localScope: next.localScopeEnabled,
           localScopeReason: next.localScopeReason,
           auth,
+          mode: crawl?.mode,
+          maxDepth: crawl?.maxDepth,
         }),
       ]);
       setScanResult(scan);

@@ -90,6 +90,73 @@ async function startCrawlServer() {
   };
 }
 
+async function startJsServer() {
+  const hits: string[] = [];
+
+  const server = createServer((request, response) => {
+    const path = request.url ?? "/";
+    hits.push(path);
+
+    if (path === "/app.js") {
+      response.writeHead(200, { "content-type": "application/javascript" });
+      response.end('const routes = ["/settings", "/users/profile", "/app.js"];');
+      return;
+    }
+
+    if (path === "/settings" || path === "/users/profile") {
+      // Same body under two URLs, so the second read is a duplicate state.
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end("<!doctype html><html><head><title>Settings</title></head><body>Settings</body></html>");
+      return;
+    }
+
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(
+      `<!doctype html><html><head><title>Home</title><script src="/app.js"></script></head><body>Home</body></html>`,
+    );
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+
+  return {
+    base: `http://127.0.0.1:${port}`,
+    hits,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+test("crawl in JavaScript mode queues and fetches route candidates", async () => {
+  const app = await startJsServer();
+
+  try {
+    const result = await crawl(app.base, {
+      ...LAB,
+      mode: "js",
+      maxPages: 10,
+      limiterPerMinute: 100,
+    });
+
+    assert.equal(result.mode, "js");
+
+    // The route candidates found in the bundle joined the queue and were read.
+    assert.ok(app.hits.includes("/settings"));
+    assert.ok(app.hits.includes("/users/profile"));
+
+    const settings = result.pages.find((page) => page.url === `${app.base}/settings`);
+    assert.ok(settings !== undefined);
+    assert.notEqual(settings.duplicate, true);
+
+    // The same content under another URL is recorded once, as a duplicate.
+    const profile = result.pages.find((page) => page.url === `${app.base}/users/profile`);
+    assert.ok(profile !== undefined);
+    assert.equal(profile.duplicate, true);
+    assert.ok((result.duplicates ?? 0) >= 1);
+  } finally {
+    await app.close();
+  }
+});
+
 test("crawl discovers routes, resources and components", async () => {
   const app = await startCrawlServer();
 

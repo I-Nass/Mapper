@@ -19,6 +19,8 @@ import {
 } from "../core/rendering/classify.ts";
 import { parseHtml } from "../core/scan/parseHtml.ts";
 import { evaluateTarget } from "../core/scope/policy.ts";
+import { DEFAULT_MODE, resolveCrawlMode, selectRouteCandidates, type DiscoveryMode } from "../core/discovery/modes.ts";
+import { canonicalizeUrl } from "../core/discovery/url.ts";
 import type {
   CrawlResult,
   DiscoveredComponent,
@@ -31,6 +33,12 @@ import type { ScanAuth } from "./scanBrowser.ts";
 export interface CrawlRunOptions {
   localScope: boolean;
   localScopeReason?: string | null;
+  /**
+   * Discovery mode (Section 5.1, Phase 4). The browser path supports `direct`,
+   * `links` and `js`; `deep` runs like `js` here because a browser has no
+   * headless renderer.
+   */
+  mode?: DiscoveryMode;
   maxDepth?: number;
   maxPages?: number;
   sameOriginOnly?: boolean;
@@ -39,6 +47,12 @@ export interface CrawlRunOptions {
   dynamic?: boolean;
   /** Test hook. Default is the global fetch. */
   fetchImpl?: typeof fetch;
+}
+
+/** The operator's discovery choice, carried from the form to the crawl call. */
+export interface CrawlChoice {
+  mode: DiscoveryMode;
+  maxDepth?: number;
 }
 
 function normalizeUrl(raw: string): string | null {
@@ -126,7 +140,9 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
     return emptyResult("Mapper supports only http and https targets.");
   }
 
-  const maxDepth = options.maxDepth ?? 2;
+  const mode = options.mode ?? DEFAULT_MODE;
+  const preset = resolveCrawlMode(mode, options.maxDepth);
+  const maxDepth = preset.depth;
   const maxPages = options.maxPages ?? 40;
   const sameOriginOnly = options.sameOriginOnly !== false;
   const startOrigin = new URL(start).origin;
@@ -177,6 +193,28 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
     );
     if (!exists) {
       relationships.push(relationship);
+    }
+  };
+
+  /** Record links as observed routes and add the in-scope ones to the frontier. */
+  const recordLinks = (links: readonly { href: string }[], depth: number, parentPath: string): void => {
+    for (const link of links) {
+      const normalized = normalizeUrl(link.href);
+      if (normalized === null) {
+        continue;
+      }
+      addRoute({
+        path: pathOf(normalized),
+        depth,
+        parentPath,
+        observed: true,
+        source: "html-link",
+        confidence: "observed",
+      });
+      if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
+        continue;
+      }
+      enqueue(normalized, depth, parentPath);
     }
   };
 
@@ -278,6 +316,19 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
           confidence: "inferred",
         });
       }
+      // In the JavaScript-aware modes the eligible candidates also join the queue.
+      if (preset.jsCrawl) {
+        for (const candidate of selectRouteCandidates(parsed.routeLikeStrings)) {
+          const absolute = safeResolve(candidate, resource.url);
+          if (absolute === null) {
+            continue;
+          }
+          if (sameOriginOnly && new URL(absolute).origin !== startOrigin) {
+            continue;
+          }
+          enqueue(absolute, pageDepth + 1, pagePath);
+        }
+      }
       if (parsed.sourceMappingUrl !== null) {
         const absolute = safeResolve(parsed.sourceMappingUrl, resource.url);
         if (absolute !== null) {
@@ -300,8 +351,21 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
   const queue: Array<{ url: string; depth: number; parentPath: string | null }> = [
     { url: start, depth: 0, parentPath: null },
   ];
-  const queued = new Set<string>([start]);
+  const queued = new Set<string>([canonicalizeUrl(start) ?? start]);
   const fetchedPages = new Set<string>();
+
+  /** Add a URL to the frontier once, by canonical key, at the given depth. */
+  const enqueue = (rawUrl: string, depth: number, parentPath: string | null): void => {
+    if (depth > maxDepth) {
+      return;
+    }
+    const key = canonicalizeUrl(rawUrl) ?? rawUrl;
+    if (queued.has(key)) {
+      return;
+    }
+    queued.add(key);
+    queue.push({ url: rawUrl, depth, parentPath });
+  };
 
   while (queue.length > 0 && pages.length < maxPages) {
     const entry = queue.shift();
@@ -361,10 +425,7 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
       if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
         continue;
       }
-      if (entry.depth + 1 <= maxDepth && !queued.has(normalized)) {
-        queued.add(normalized);
-        queue.push({ url: normalized, depth: entry.depth + 1, parentPath: pagePath });
-      }
+      enqueue(normalized, entry.depth + 1, pagePath);
     }
 
     for (const resource of parsedPage.resources) {
@@ -417,6 +478,7 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
     checks,
     blocked: [],
     errors,
+    mode,
     bodies: cappedBodies(bodies),
     rendering: { summary: summariseRendering(rendering), routes: rendering, dynamic: false },
   };
@@ -434,6 +496,7 @@ export async function runCrawl(startUrl: string, options: CrawlRunOptions): Prom
       requestedUrl: startUrl,
       localScope: options.localScope === true,
       localScopeReason: options.localScopeReason ?? null,
+      mode: options.mode,
       maxDepth: options.maxDepth,
       maxPages: options.maxPages,
       sameOriginOnly: options.sameOriginOnly,

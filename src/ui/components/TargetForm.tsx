@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { CRAWL_MODES, DEFAULT_MODE, presetOf, type DiscoveryMode } from "../../core/discovery/modes.ts";
 import {
   TOGGLE_LABEL,
   blockedTargetMessage,
@@ -8,10 +9,11 @@ import {
 } from "../scopeForm.ts";
 import { sessionFromRecord, type SessionView } from "../session.ts";
 import type { ScanAuth } from "../scanBrowser.ts";
+import type { CrawlChoice } from "../crawlBrowser.ts";
 import { ScopeDialog } from "./ScopeDialog.tsx";
 
 interface TargetFormProps {
-  onStart: (session: SessionView, auth?: ScanAuth) => void;
+  onStart: (session: SessionView, auth?: ScanAuth, crawl?: CrawlChoice) => void;
 }
 
 /** New Reconnaissance form (Section 25.5). */
@@ -26,8 +28,15 @@ export function TargetForm({ onStart }: TargetFormProps) {
   const [authHeader, setAuthHeader] = useState("");
   const [cookieName, setCookieName] = useState("");
   const [cookieValue, setCookieValue] = useState("");
+  const [mode, setMode] = useState<DiscoveryMode>(DEFAULT_MODE);
+  const [depth, setDepth] = useState<number>(presetOf(DEFAULT_MODE).depth);
 
   const classification = classifyInput(url);
+
+  function handleMode(next: DiscoveryMode) {
+    setMode(next);
+    setDepth(presetOf(next).depth);
+  }
 
   function handleToggle(next: boolean) {
     setBlocked(null);
@@ -74,6 +83,7 @@ export function TargetForm({ onStart }: TargetFormProps) {
     onStart(
       sessionFromRecord(decision.record, new Date(), enabledAt),
       auth.headers === undefined && auth.cookies === undefined ? undefined : auth,
+      { mode, maxDepth: depth },
     );
   }
 
@@ -132,6 +142,37 @@ export function TargetForm({ onStart }: TargetFormProps) {
             </button>
           </div>
         ) : null}
+
+        <fieldset className="field auth-field">
+          <legend>Discovery mode</legend>
+          <label htmlFor="crawl-mode">Mode</label>
+          <select
+            id="crawl-mode"
+            value={mode}
+            onChange={(event) => handleMode(event.target.value as DiscoveryMode)}
+          >
+            {CRAWL_MODES.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.label}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="crawl-depth">Link depth</label>
+          <input
+            id="crawl-depth"
+            type="number"
+            min={0}
+            max={10}
+            value={depth}
+            onChange={(event) =>
+              setDepth(Math.max(0, Math.min(10, Number(event.target.value) || 0)))
+            }
+          />
+          <p className="field-hint">
+            Direct follows the start route and its links. The JavaScript modes also queue eligible
+            routes found in bundles. Deep adds a headless browser render on a small number of pages.
+          </p>
+        </fieldset>
 
         <fieldset className="field auth-field">
           <legend>Authorized session (optional)</legend>

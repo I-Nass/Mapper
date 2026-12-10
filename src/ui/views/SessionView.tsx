@@ -2,6 +2,8 @@ import { useState } from "react";
 
 import { analyseExposure } from "../../core/exposure/detect.ts";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
+import { buildUrlList } from "../../core/report/urlList.ts";
+import { CopyButton } from "../components/CopyButton.tsx";
 import { ScopeChip, chipLabel } from "../components/ScopeChip.tsx";
 import type { ScanResult } from "../scanBrowser.ts";
 import { formatTime, type SessionView } from "../session.ts";
@@ -56,7 +58,7 @@ export function SessionView({ session, view, result = null, crawl = null, scanni
       ) : null}
       {scanning ? <p className="panel-note">Crawling the target…</p> : null}
       {!scanning && failure !== null ? <p className="panel-note">Scan failed: {failure}</p> : null}
-      {!scanning && hasData ? renderView(view, result, crawl) : null}
+      {!scanning && hasData ? renderView(view, session, result, crawl) : null}
       {!scanning && !hasData ? (
         <p className="empty-state">No data yet. Start a scan on the New scan tab.</p>
       ) : null}
@@ -97,7 +99,12 @@ function FindingEvidence({ finding }: { finding: EvidenceView }) {
   );
 }
 
-function renderView(view: keyof typeof TITLES, result: ScanResult | null, crawl: CrawlResult | null) {
+function renderView(
+  view: keyof typeof TITLES,
+  session: SessionView,
+  result: ScanResult | null,
+  crawl: CrawlResult | null,
+) {
   if (view === "structure") {
     const links = result?.links ?? [];
     return (
@@ -125,9 +132,16 @@ function renderView(view: keyof typeof TITLES, result: ScanResult | null, crawl:
       const groups = kinds
         .map((kind) => ({ kind, items: crawl.resources.filter((resource) => resource.kind === kind) }))
         .filter((group) => group.items.length > 0);
+      const urlList = buildUrlList({ baseUrl: session.targetUrl, routes: crawl.routes, resources: crawl.resources });
       return (
         <>
-          <p className="panel-note">{crawl.resources.length} resources across the crawl.</p>
+          <p className="panel-note">
+            {crawl.resources.length} resources across the crawl
+            {crawl.duplicates ? `, ${crawl.duplicates} duplicate page${crawl.duplicates === 1 ? "" : "s"} skipped` : ""}.
+          </p>
+          <div className="form-actions resource-actions">
+            <CopyButton label="Copy all URLs" value={urlList} />
+          </div>
           {groups.map((group) => (
             <div key={group.kind}>
               <h2>
@@ -135,7 +149,12 @@ function renderView(view: keyof typeof TITLES, result: ScanResult | null, crawl:
               </h2>
               <ul className="result-list">
                 {group.items.slice(0, 100).map((item, index) => (
-                  <li key={`${item.url}-${index}`}>{item.url}</li>
+                  <li key={`${item.url}-${index}`} className="resource-row">
+                    <a href={item.url} target="_blank" rel="noreferrer">
+                      {item.url}
+                    </a>
+                    <CopyButton value={item.url} />
+                  </li>
                 ))}
               </ul>
             </div>
@@ -162,7 +181,12 @@ function renderView(view: keyof typeof TITLES, result: ScanResult | null, crawl:
               <h2>{kind}</h2>
               <ul className="result-list">
                 {items.slice(0, 100).map((item, index) => (
-                  <li key={`${item.url}-${index}`}>{item.url}</li>
+                  <li key={`${item.url}-${index}`} className="resource-row">
+                    <a href={item.url} target="_blank" rel="noreferrer">
+                      {item.url}
+                    </a>
+                    <CopyButton value={item.url} />
+                  </li>
                 ))}
               </ul>
             </div>

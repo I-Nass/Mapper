@@ -276,6 +276,14 @@ Identify potential routes from:
 - Browser navigation observations.
 - Explicitly authorized browser sessions.
 
+Modern applications often build their navigation in JavaScript, so a plain link
+crawl can miss most of the site. In the JavaScript-aware modes Mapper does not
+stop at recording a JavaScript route string: an eligible candidate is resolved
+against the bundle it came from and fed into the crawler's discovery queue. A
+route that only a bundle named is then fetched and confirmed, or left inferred
+when it cannot be read. This is the point where the discovery engine and the
+crawler work together rather than in sequence.
+
 **B. Component identification**
 
 Identify potential frontend components using:
@@ -319,6 +327,44 @@ Identify possible relationships between:
 **E. Interactive structure graph**
 
 Provide an interactive visual representation of the discovered application.
+
+**F. Discovery modes**
+
+Mapper offers four discovery modes. Each mode is a preset over three knobs: how
+deep to follow HTML links, whether eligible JavaScript route candidates join the
+crawl queue, and whether a headless browser adds what it finds on the pages it
+reads.
+
+| Mode | Link depth | JavaScript routes | Browser render |
+|---|---|---|---|
+| Direct — start route and its links | 2 | No | No |
+| Link crawl — follow links to an adjustable depth | 5 | No | No |
+| JavaScript routes — analyse bundles and queue them | 3 | Yes | No |
+| Deep — JavaScript routes and a browser render | 5 | Yes | Yes |
+
+Crawl depth is always adjustable, so an operator may still run "JavaScript
+routes, four deep". The mode chooses the strategy; the depth field bounds it.
+
+The JavaScript-aware modes carry one discovery decision across the whole crawl:
+a flag that comes from a bundle is fed to the crawler, the crawler reads it, and
+the result joins the same structural map with the same confidence word. The
+browser render in the deep mode is bounded, so a large site cannot be rendered
+without limit.
+
+**G. Duplicate-state handling**
+
+Two spellings of one page — a trailing slash, a default port, a reordered query
+string, a fragment, a different case in the host — must not be mapped twice.
+Mapper applies two filters:
+
+- A canonical key (lower-case host, no default port, sorted query, no fragment,
+  no trailing slash) de-duplicates the crawl queue.
+- A content hash marks a page whose body repeats another page already read. The
+  repeat is recorded once, marked as a duplicate, and its links are not read
+  again, so the crawl cannot loop on the same state.
+
+The canonical key is only a de-duplication device. Mapper always requests the
+URL it actually discovered.
 
 ---
 
@@ -468,6 +514,16 @@ Resource Mapper inventories and analyses resources associated with a target appl
 
 Mapper must apply file-size limits, content-type validation and safe parsing.
 
+### Resource actions
+
+Every listed resource — HTML, CSS, JavaScript, images, fonts, manifests and
+source maps — carries its absolute URL. An operator can open it in a new tab or
+copy the link. A single action copies the whole inventory as one absolute URL
+per line, so another tool can take any further, in-depth action that Mapper
+itself does not perform.
+
+Mapper stays read-only. It exports evidence; it does not act on the target.
+
 ---
 
 ## 5.4 Technology Mapper
@@ -566,6 +622,11 @@ Reports should include:
 - HTML.
 - JSON.
 - CSV.
+- URL list — one absolute URL per line, for import into another tool.
+
+The URL list is the read-only bridge to a tool such as Burp Suite or OWASP ZAP:
+Mapper maps the application, and the other tool performs any further, in-depth
+action. Mapper itself sends no write request and runs no active scan.
 
 Reports must distinguish actual observations from inferred information.
 
@@ -1575,6 +1636,9 @@ Deliverables:
 - CSS parsing.
 - JavaScript AST analysis.
 - Route extraction.
+- Discovery modes: direct, link crawl, JavaScript routes and deep.
+- JavaScript route candidates fed into the crawl queue.
+- Duplicate-state detection by canonical URL and by content hash.
 - Technology detection.
 - Resource inventory.
 

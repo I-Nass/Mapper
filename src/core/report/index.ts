@@ -19,6 +19,8 @@ export { CSV_HEADER, escapeCsvCell, renderCsvReport } from "./csv.ts";
 export { pdfPageCount, renderPdf, toPdfText } from "./pdf.ts";
 export type { PdfLine } from "./pdf.ts";
 export { renderPdfReport } from "./pdfReport.ts";
+export { buildUrlList } from "./urlList.ts";
+export type { UrlListInput } from "./urlList.ts";
 export { compareScope } from "./compare.ts";
 export type { ComparisonRow, ScopeComparison } from "./compare.ts";
 export type { ReportArtifacts, ReportDecision, ReportInput } from "./types.ts";

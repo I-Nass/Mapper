@@ -1,0 +1,165 @@
+# Mapper
+
+A local-first desktop tool for web reconnaissance and application reconstruction.
+Mapper maps a web application's **structure, resources, technology and publicly
+observable exposures** from evidence it can actually read — and keeps two
+disciplines throughout: it stays inside the scope you authorise, and it never
+states more confidence than the evidence supports.
+
+Mapper is read-only. It sends `GET` requests, records what it finds, and stops.
+It does not scan ports, run active attacks, grade TLS, or write to the target.
+
+## Highlights
+
+- **Structure mapping** — an accessible route tree, a 2D graph and an optional
+  CSS-3D view, all drawn from the same route nodes. Every node carries an
+  explicit confidence word (observed, reconstructed, partial, inferred,
+  unavailable).
+- **JavaScript-aware discovery** — route candidates found in accessible bundles
+  are fed into the crawler's queue, so navigation that only a bundle names is
+  fetched and confirmed.
+- **Four discovery modes** — from a direct route-and-links crawl to a deep crawl
+  that adds a bounded headless render.
+- **Duplicate-state handling** — canonical-URL de-duplication plus content-hash
+  duplicate detection, so a page is never mapped twice.
+- **Resource inventory** — HTML, CSS, JavaScript, images, fonts, manifests and
+  source maps, each with a copy-link action and a bulk URL-list export.
+- **Visual reconstruction** — a sanitised, script-free preview for desktop,
+  tablet and mobile, with ARC confidence scores.
+- **Technology identification** — React, Next.js, Vue and Angular signatures,
+  each backed by evidence.
+- **Exposure findings** — source maps, public configuration, secret-like tokens
+  and HTML comments, with secret-like values redacted by default.
+- **Reports and history** — PDF, HTML, JSON, CSV and a URL list, plus stored
+  sessions, snapshots and comparisons.
+
+## Discovery modes
+
+Each mode is a preset over three knobs: link depth, whether JavaScript route
+candidates join the crawl queue, and whether a headless browser adds what it
+finds on the pages it reads.
+
+| Mode | Link depth | JavaScript routes | Browser render |
+|---|---|---|---|
+| Direct — start route and its links | 2 | No | No |
+| Link crawl — follow links to an adjustable depth | 5 | No | No |
+| JavaScript routes — analyse bundles and queue them | 3 | Yes | No |
+| Deep — JavaScript routes and a browser render | 5 | Yes | Yes |
+
+Crawl depth is always adjustable on the New scan form, so "JavaScript routes,
+four deep" is a valid run. The mode picks the strategy; the depth field bounds it.
+
+## Requirements
+
+- **Node.js** 22.6.0 or newer (the tests use `--experimental-strip-types`).
+- **npm**.
+- **Optional:** Playwright and its browser binary, only for the deep mode's
+  headless render. Without it, Mapper reports that Playwright is not installed
+  and every other mode still works.
+
+## Getting started
+
+```bash
+npm install
+
+# Develop the interface in a browser at 127.0.0.1:5173
+npm run dev
+
+# Type-check, test and build
+npm run typecheck
+npm test
+npm run build
+
+# Run the desktop shell on the built files
+npm run desktop
+```
+
+The browser view and the desktop app show the same interface. The desktop app is
+the one that runs the Node crawler in a guarded process; the browser build keeps
+a best-effort fallback.
+
+To enable the deep mode's browser render:
+
+```bash
+npm run playwright:install
+```
+
+## Scripts
+
+| Script | Purpose |
+|---|---|
+| `npm run dev` | Vite dev server (renderer only). |
+| `npm run build` | Production build of the renderer into `dist/`. |
+| `npm run preview` | Preview the built renderer. |
+| `npm run desktop` | Launch the Electron shell on `dist/`. |
+| `npm run desktop:dev` | Launch Electron against the dev server. |
+| `npm test` | Run the test suite (`node --test`). |
+| `npm run test:scope` | Run only the scope tests. |
+| `npm run typecheck` | `tsc --noEmit`. |
+| `npm run dist:win` | Windows portable and NSIS builds into `release/`. |
+| `npm run dist:linux` | Linux AppImage, DEB and RPM builds into `release/`. |
+| `npm run playwright:install` | Download the Playwright browser binary. |
+
+## Tabs
+
+New scan, Structure, Visual, Resources, Technology, Design, Findings, Scan
+History, Reports, Help.
+
+## Project layout
+
+```
+electron/            Electron main and preload (the desktop shell).
+src/core/            Framework-free TypeScript. No React.
+  scope/             Address classifier, target parser, policy evaluator.
+  net/               Request guard, DNS check, redirect check, browser guard.
+  discovery/         Crawler, crawl modes, URL canonicalisation, parsers.
+  scan/              Page scan and HTML parsing.
+  structure/         Route hierarchy, component grouping, 2D and 3D layout.
+  visual/            Reconstruction model, ARC scoring, resource bundling.
+  technology/        Framework signatures and detection.
+  exposure/          Exposure detection and evidence redaction.
+  rendering/         Rendering-model classification.
+  report/            PDF, HTML, JSON, CSV, URL list and comparison.
+  db/                PGlite schema, migrations and repositories.
+src/ui/              React interface and the browser-side wiring.
+test/                Unit and integration tests (node:test).
+docs/                Distribution and release notes.
+```
+
+`src/core` holds all logic and none of it touches React. In the desktop app every
+request goes through the guard in `src/core/net`, so the scope policy and the
+request limit apply to every page and every resource. The browser build has no
+guard process, so it repeats the crawl with a plain request and a scope check on
+every URL — best effort, because a browser cannot read a response the site does
+not allow.
+
+## Documentation
+
+- [MAPPER_SPECIFICATION.md](MAPPER_SPECIFICATION.md) — the full specification.
+- [docs/distribution.md](docs/distribution.md) — build, packaging and recovery.
+- [docs/release-notes.md](docs/release-notes.md) — release notes.
+
+## Scope and safety
+
+Mapper refuses local and private targets by default. One switch, per target,
+turns them on; it requires a written reason and an authorization confirmation,
+and the reason, time, policy version and switch state are recorded in the
+session and in the report.
+
+These classes stay blocked in every mode, even with the switch on: cloud
+metadata, documentation, multicast and reserved addresses, and the unspecified
+address.
+
+The URL-list export is the read-only bridge to another tool such as Burp Suite
+or OWASP ZAP: Mapper maps the application, and the other tool performs any
+further, in-depth action. Mapper itself runs no active scan.
+
+## Status
+
+Version 0.3.0. The interface ships the New scan, Structure, Visual, Resources,
+Technology, Design, Findings, Scan History, Reports and Help views, with an
+embedded PGlite database for stored sessions, snapshots and comparisons.
+Playwright is optional: without it, Mapper reports that it is not installed and
+the deep mode skips its browser render. See
+[MAPPER_SPECIFICATION.md](MAPPER_SPECIFICATION.md) for the phase plan and
+[docs/release-notes.md](docs/release-notes.md) for what shipped.

@@ -27,6 +27,8 @@ import { parseHtml } from "../scan/parseHtml.ts";
 import { parseCss } from "./parseCss.ts";
 import { parseJs } from "./parseJs.ts";
 import { parseManifest } from "./parseManifest.ts";
+import { DEFAULT_MODE, resolveCrawlMode, selectRouteCandidates, type DiscoveryMode } from "./modes.ts";
+import { canonicalizeUrl } from "./url.ts";
 
 export type RouteConfidence = "observed" | "reconstructed" | "partial" | "inferred" | "unavailable";
 
@@ -73,6 +75,12 @@ export interface DiscoveredFinding {
 }
 
 export interface CrawlOptions {
+  /**
+   * Discovery mode (Section 5.1, Phase 4). `direct` is the original behaviour:
+   * the start route and its HTML links. `js` and `deep` also feed route
+   * candidates found in JavaScript bundles into the crawl queue.
+   */
+  mode?: DiscoveryMode;
   maxDepth?: number;
   maxPages?: number;
   sameOriginOnly?: boolean;
@@ -93,7 +101,7 @@ export interface CrawlOptions {
 }
 
 export interface CrawlResult {
-  pages: Array<{ url: string; status: number; title: string | null; depth: number }>;
+  pages: Array<{ url: string; status: number; title: string | null; depth: number; duplicate?: boolean }>;
   routes: DiscoveredRoute[];
   resources: DiscoveredResource[];
   components: DiscoveredComponent[];
@@ -102,6 +110,10 @@ export interface CrawlResult {
   checks: GuardCheck[];
   blocked: [];
   errors: Array<{ url: string; message: string }>;
+  /** The mode this crawl ran under. */
+  mode?: DiscoveryMode;
+  /** How many fetched pages repeated content Mapper had already read. */
+  duplicates?: number;
   /**
    * Text bodies Mapper fetched, keyed by URL, each capped. Used only for the
    * reconstruction preview. Never stored in the database.
@@ -151,6 +163,15 @@ function pathOf(raw: string): string {
   }
 }
 
+/** Resolve a possibly-relative value against a base URL, or null if invalid. */
+function resolveUrl(value: string, base: string): string | null {
+  try {
+    return new URL(value, base).toString();
+  } catch {
+    return null;
+  }
+}
+
 function contentTypeOf(headers: Record<string, unknown>): string | null {
   const value = headers["content-type"];
   return typeof value === "string" ? value : null;
@@ -190,14 +211,16 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     throw new GuardError("invalid-configuration", "Mapper supports only http and https targets.", { url: startUrl });
   }
 
-  const maxDepth = options.maxDepth ?? 2;
+  const mode = options.mode ?? DEFAULT_MODE;
+  const preset = resolveCrawlMode(mode, options.maxDepth);
+  const maxDepth = preset.depth;
   const maxPages = options.maxPages ?? 40;
   const sameOriginOnly = options.sameOriginOnly !== false;
   const startOrigin = new URL(start).origin;
   const limiter = createRequestLimiter(options.limiterPerMinute ?? 60);
 
   const queue: QueueEntry[] = [{ url: start, depth: 0, parentPath: null }];
-  const queued = new Set<string>([start]);
+  const queued = new Set<string>([canonicalizeUrl(start) ?? start]);
   const fetchedPages = new Set<string>();
   const resourceUrls = new Map<string, DiscoveredResource>();
   const fetchedResources = new Set<string>();
@@ -210,7 +233,27 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const errors: Array<{ url: string; message: string }> = [];
   const pages: CrawlResult["pages"] = [];
   const renderingRoutes = new Map<string, RenderingClassification>();
+  /** Content hash -> the first URL that carried it, for duplicate-state handling. */
+  const seenContent = new Map<string, string>();
   let resourceFetches = 0;
+  let duplicateCount = 0;
+
+  /** Add a URL to the frontier once, by canonical key, at the given depth. */
+  const enqueue = (rawUrl: string, depth: number, parentPath: string | null): void => {
+    if (depth > maxDepth) {
+      return;
+    }
+    const normalized = normalizeUrl(rawUrl);
+    if (normalized === null) {
+      return;
+    }
+    const key = canonicalizeUrl(normalized) ?? normalized;
+    if (queued.has(key)) {
+      return;
+    }
+    queued.add(key);
+    queue.push({ url: normalized, depth, parentPath });
+  };
 
   const addRoute = (route: DiscoveredRoute): void => {
     const key = `${route.path}|${route.source}`;
@@ -241,6 +284,28 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     );
     if (!exists) {
       relationships.push(relationship);
+    }
+  };
+
+  /** Record links as observed routes and add the in-scope ones to the frontier. */
+  const recordLinks = (links: readonly { href: string }[], depth: number, parentPath: string): void => {
+    for (const link of links) {
+      const normalized = normalizeUrl(link.href);
+      if (normalized === null) {
+        continue;
+      }
+      addRoute({
+        path: pathOf(normalized),
+        depth,
+        parentPath,
+        observed: true,
+        source: "html-link",
+        confidence: "observed",
+      });
+      if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
+        continue;
+      }
+      enqueue(normalized, depth, parentPath);
     }
   };
 
@@ -336,6 +401,20 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
             confidence: "inferred",
           });
         }
+        // In the JavaScript-aware modes the eligible candidates are not just
+        // mapped: they join the crawl queue so the discovered routes are read.
+        if (preset.jsCrawl) {
+          for (const candidate of selectRouteCandidates(parsed.routeLikeStrings)) {
+            const absolute = resolveUrl(candidate, resource.url);
+            if (absolute === null) {
+              continue;
+            }
+            if (sameOriginOnly && new URL(absolute).origin !== startOrigin) {
+              continue;
+            }
+            enqueue(absolute, page.depth + 1, resourcePath);
+          }
+        }
         if (parsed.sourceMappingUrl !== null) {
           addResource({
             url: new URL(parsed.sourceMappingUrl, resource.url).toString(),
@@ -378,6 +457,11 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       });
     }
   };
+
+  // In the deep mode, a headless browser reads each page and its links join the
+  // same frontier. Bounded so a large site cannot render without limit.
+  const playwrightReady = preset.renderCrawl ? await isPlaywrightAvailable() : false;
+  let renderBudget = playwrightReady ? 5 : 0;
 
   while (queue.length > 0 && pages.length < maxPages) {
     const entry = queue.shift();
@@ -425,10 +509,27 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       continue;
     }
 
-    pages.push({ url: data.url, status: data.status, title: data.title, depth: data.depth });
+    // Duplicate-state handling: identical content under another URL is recorded
+    // but its links are not re-read, so the crawl does not loop on the same page.
+    const contentHash = sha256(data.body);
+    const firstSeenUrl = seenContent.get(contentHash);
+    const duplicate = firstSeenUrl !== undefined && firstSeenUrl !== data.url;
+    if (firstSeenUrl === undefined) {
+      seenContent.set(contentHash, data.url);
+    }
+    if (duplicate) {
+      duplicateCount += 1;
+    }
+
+    pages.push({
+      url: data.url,
+      status: data.status,
+      title: data.title,
+      depth: data.depth,
+      ...(duplicate ? { duplicate: true } : {}),
+    });
     const pagePath = pathOf(data.url);
     renderingRoutes.set(pagePath, classifyRendering({ html: data.body, url: data.url }));
-    const parsed = parseHtml(data.body, data.url);
 
     addRoute({
       path: pagePath,
@@ -443,32 +544,43 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       kind: "html",
       contentType: null,
       bytes: Buffer.byteLength(data.body, "utf8"),
-      sha256: sha256(data.body),
+      sha256: contentHash,
     });
 
-    for (const link of parsed.links) {
-      const normalized = normalizeUrl(link.href);
-      if (normalized === null) {
-        continue;
-      }
-      const linkPath = pathOf(normalized);
-      addRoute({
-        path: linkPath,
-        depth: data.depth + 1,
-        parentPath: pagePath,
-        observed: true,
-        source: "html-link",
-        confidence: "observed",
-      });
+    if (duplicate) {
+      continue;
+    }
 
-      if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
-        continue;
-      }
-      if (data.depth + 1 <= maxDepth && !queued.has(normalized)) {
-        queued.add(normalized);
-        queue.push({ url: normalized, depth: data.depth + 1, parentPath: pagePath });
+    // Deep mode: render the page and let its links join the frontier too.
+    if (renderBudget > 0) {
+      renderBudget -= 1;
+      try {
+        const rendered = await renderGuarded(data.url, {
+          localScope: options.localScope === true,
+          localScopeReason: options.localScopeReason ?? null,
+          resolver: options.resolver,
+          limiter,
+        });
+        checks.push(...rendered.checks);
+        if (rendered.html.trim() !== "") {
+          bodies.set(rendered.finalUrl, rendered.html);
+          const renderedPath = pathOf(rendered.finalUrl);
+          const observed = classifyRendering({ html: rendered.html, url: rendered.finalUrl });
+          renderingRoutes.set(renderedPath, {
+            ...observed,
+            confidence: "observed",
+            evidence: ["Observed the post-JavaScript DOM in a headless browser.", ...observed.evidence],
+          });
+          const parsedRendered = parseHtml(rendered.html, rendered.finalUrl);
+          recordLinks(parsedRendered.links, data.depth + 1, pagePath);
+        }
+      } catch (error) {
+        errors.push({ url: data.url, message: error instanceof Error ? error.message : String(error) });
       }
     }
+
+    const parsed = parseHtml(data.body, data.url);
+    recordLinks(parsed.links, data.depth + 1, pagePath);
 
     for (const resource of parsed.resources) {
       const discovered: DiscoveredResource = {
@@ -559,6 +671,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     checks,
     blocked: [],
     errors,
+    mode,
+    duplicates: duplicateCount,
     bodies: cappedBodies(bodies),
     rendering: { summary: summariseRendering(rendering), routes: rendering, dynamic },
   };

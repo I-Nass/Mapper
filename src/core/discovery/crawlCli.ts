@@ -7,6 +7,7 @@
  */
 
 import { crawl } from "./crawler.ts";
+import type { DiscoveryMode } from "./modes.ts";
 
 const raw = process.argv[2];
 if (typeof raw !== "string" || raw.length === 0) {
@@ -18,6 +19,7 @@ let input: {
   requestedUrl: string;
   localScope: boolean;
   localScopeReason: string | null;
+  mode?: DiscoveryMode;
   maxDepth?: number;
   maxPages?: number;
   sameOriginOnly?: boolean;
@@ -37,6 +39,7 @@ try {
   const result = await crawl(input.requestedUrl, {
     localScope: input.localScope === true,
     localScopeReason: input.localScopeReason ?? null,
+    mode: input.mode,
     maxDepth: input.maxDepth,
     maxPages: input.maxPages,
     sameOriginOnly: input.sameOriginOnly,

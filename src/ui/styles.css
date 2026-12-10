@@ -210,6 +210,21 @@ textarea:focus-visible {
   word-break: break-all;
 }
 
+.resource-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.resource-row a {
+  min-width: 0;
+}
+
+.resource-actions {
+  margin-top: 0.75rem;
+}
+
 .panel {
   width: 100%;
   max-width: 760px;
