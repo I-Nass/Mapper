@@ -1,8 +1,8 @@
 {
   "name": "mapper",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Mapper - web reconnaissance and application reconstruction platform. Phase 2: discovery engine.",
+  "description": "Mapper - web reconnaissance and application reconstruction platform. Phase 10: distribution and hardening.",
   "type": "module",
   "main": "electron/main.mjs",
   "engines": {
@@ -16,7 +16,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "desktop": "electron .",
-    "desktop:dev": "electron . --dev"
+    "desktop:dev": "electron . --dev",
+    "dist:win": "electron-builder --win portable nsis",
+    "dist:linux": "electron-builder --linux AppImage deb rpm",
+    "playwright:install": "node node_modules/playwright/install.js"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
@@ -29,6 +32,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.0",
     "electron": "^45.6.2",
+    "electron-builder": "^25.1.8",
     "typescript": "^5.9.0",
     "vite": "^7.1.0"
   }

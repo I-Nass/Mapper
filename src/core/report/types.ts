@@ -18,6 +18,14 @@ export interface ReportDecision {
   evaluatedAt?: string | null;
 }
 
+export interface ReportArtifacts {
+  routes: Array<{ path: string; observed: boolean; confidence: string; source?: string }>;
+  resources: Array<{ url: string; kind: string; bytes?: number | null; sha256?: string | null }>;
+  technologies: Array<{ name: string; category?: string; confidence?: string; evidence?: readonly string[] }>;
+  findings: Array<{ category: string; severity: string; title: string; evidence?: string | null; redacted?: boolean }>;
+  reconstructions: Array<{ route: string; classification: string; device?: string }>;
+}
+
 export interface ReportInput {
   target: {
     url: string;
@@ -41,6 +49,8 @@ export interface ReportInput {
     tlsVerificationDisabled?: boolean;
   };
   decisions?: readonly ReportDecision[];
+  /** Discovered artifacts from the database, when the caller loads them. */
+  artifacts?: ReportArtifacts;
   /** Time the export was made. Default is the current time. */
   generatedAt?: string;
 }

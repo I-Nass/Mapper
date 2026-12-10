@@ -6,7 +6,8 @@
  * phase. Until then the report states that no decision is recorded.
  */
 
-import type { ReportInput } from "../core/report/index.ts";
+import type { ReportArtifacts, ReportInput } from "../core/report/index.ts";
+import type { ScopeDecisionRow, SessionArtifacts } from "../core/db/index.ts";
 import type { SessionView } from "./session.ts";
 
 export function reportInputFromSession(session: SessionView): ReportInput {
@@ -24,6 +25,55 @@ export function reportInputFromSession(session: SessionView): ReportInput {
       policyVersion: session.policyVersion,
     },
     decisions: [],
+  };
+}
+
+export function artifactsFromStored(stored: SessionArtifacts): ReportArtifacts {
+  return {
+    routes: stored.routes.map((route) => ({
+      path: route.path,
+      observed: route.observed,
+      confidence: route.confidence,
+      source: route.source,
+    })),
+    resources: stored.resources.map((resource) => ({
+      url: resource.url,
+      kind: resource.kind,
+      bytes: resource.bytes,
+      sha256: resource.sha256,
+    })),
+    technologies: [],
+    findings: stored.findings.map((finding) => ({
+      category: finding.category,
+      severity: finding.severity,
+      title: finding.title,
+      evidence: finding.evidence,
+      redacted: finding.redacted,
+    })),
+    reconstructions: [],
+  };
+}
+
+/** Build a report input from the database rows of one stored session. */
+export function reportInputFromDatabase(
+  session: SessionView,
+  stored: { decisions: readonly ScopeDecisionRow[]; artifacts: SessionArtifacts },
+): ReportInput {
+  return {
+    ...reportInputFromSession(session),
+    decisions: stored.decisions.map((decision) => ({
+      url: decision.url,
+      host: decision.host,
+      decision: decision.decision,
+      reason: decision.reason,
+      addressClass: decision.address_class,
+      addresses: decision.addresses,
+      evaluatedAt:
+        decision.evaluated_at instanceof Date
+          ? decision.evaluated_at.toISOString()
+          : String(decision.evaluated_at),
+    })),
+    artifacts: artifactsFromStored(stored.artifacts),
   };
 }
 

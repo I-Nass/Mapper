@@ -53,6 +53,35 @@ export function renderPdfReport(input: ReportInput, now: Date = new Date()): Uin
     }
   }
 
+  if (input.artifacts !== undefined) {
+    lines.push({ text: "Discovered routes", size: 14, bold: true, spaceBefore: 18 });
+    if (input.artifacts.routes.length === 0) {
+      lines.push({ text: "No route recorded.", size: 11 });
+    } else {
+      for (const route of input.artifacts.routes) {
+        lines.push({ text: `${route.path} (${route.confidence}, ${route.observed ? "observed" : "inferred"})`, size: 10 });
+      }
+    }
+
+    lines.push({ text: "Technology", size: 14, bold: true, spaceBefore: 18 });
+    if (input.artifacts.technologies.length === 0) {
+      lines.push({ text: "No technology recorded.", size: 11 });
+    } else {
+      for (const technology of input.artifacts.technologies) {
+        lines.push({ text: `${technology.name} - ${(technology.evidence ?? []).join(", ")}`, size: 10 });
+      }
+    }
+
+    lines.push({ text: "Findings", size: 14, bold: true, spaceBefore: 18 });
+    if (input.artifacts.findings.length === 0) {
+      lines.push({ text: "No finding recorded.", size: 11 });
+    } else {
+      for (const finding of input.artifacts.findings) {
+        lines.push({ text: `${finding.severity} ${finding.title} (${finding.category})`, size: 10 });
+      }
+    }
+  }
+
   lines.push({ text: `Policy version ${scope.policyVersion}.`, size: 10, spaceBefore: 18 });
 
   return renderPdf(lines);

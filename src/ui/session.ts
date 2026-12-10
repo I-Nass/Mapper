@@ -15,6 +15,8 @@ export interface SessionView {
   policyVersion: string;
   addressClass: string;
   startedAt: string;
+  /** The PGlite session id, after the scan is saved. */
+  dbSessionId?: string | null;
   /** Time the operator turned the switch on. Absent in old stored sessions. */
   localScopeEnabledAt?: string | null;
 }

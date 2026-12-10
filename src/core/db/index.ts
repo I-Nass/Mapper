@@ -40,7 +40,31 @@ export async function openDatabase(options: OpenDatabaseOptions = {}): Promise<O
 
 export { runMigrations, schemaVersion, MIGRATIONS, type Database, type Migration } from "./migrate.ts";
 
-export { saveArtifacts, type SavedArtifacts } from "./artifactRepository.ts";
+export {
+  openDatabaseWithRecovery,
+  type RecoveryAction,
+  type RecoveryResult,
+} from "./recover.ts";
+
+export {
+  loadSessionArtifacts,
+  saveArtifacts,
+  type SavedArtifacts,
+  type SessionArtifacts,
+  type StoredComponent,
+  type StoredFinding,
+  type StoredResource,
+  type StoredRoute,
+} from "./artifactRepository.ts";
+
+export {
+  compareSessionSnapshots,
+  diffSnapshots,
+  saveArtifactSnapshot,
+  type SnapshotArtifactSet,
+  type SnapshotDiff,
+  type SnapshotRow as ArtifactSnapshotRow,
+} from "./history.ts";
 
 export {
   createProject,

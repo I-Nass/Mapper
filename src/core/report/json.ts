@@ -26,6 +26,7 @@ export interface ReportJson {
   session: ReportInput["session"];
   scope: ScopeJson;
   decisions: ReportInput["decisions"];
+  artifacts: ReportInput["artifacts"] | null;
 }
 
 export function buildJsonReport(input: ReportInput, now: Date = new Date()): ReportJson {
@@ -48,6 +49,7 @@ export function buildJsonReport(input: ReportInput, now: Date = new Date()): Rep
       banner: section.banner,
     },
     decisions: input.decisions ?? [],
+    artifacts: input.artifacts ?? null,
   };
 }
 

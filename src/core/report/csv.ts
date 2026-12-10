@@ -20,6 +20,9 @@ export const CSV_HEADER: readonly string[] = [
   "scope_policy_version",
   "contacted_address_classes",
   "blocked_count",
+  "route_count",
+  "resource_count",
+  "finding_count",
 ];
 
 export function escapeCsvCell(value: string | null | undefined): string {
@@ -47,6 +50,9 @@ export function renderCsvReport(input: ReportInput): string {
     scope.policyVersion,
     scope.contactedClasses.join(" "),
     String(scope.blocked.length),
+    String(input.artifacts?.routes.length ?? 0),
+    String(input.artifacts?.resources.length ?? 0),
+    String(input.artifacts?.findings.length ?? 0),
   ];
 
   return `${CSV_HEADER.join(",")}\r\n${row.map(escapeCsvCell).join(",")}\r\n`;

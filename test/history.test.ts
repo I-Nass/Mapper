@@ -1,0 +1,131 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  compareSessionSnapshots,
+  createProject,
+  createTarget,
+  finishSession,
+  loadSessionArtifacts,
+  openDatabase,
+  recordScopeDecision,
+  saveArtifacts,
+  startSession,
+} from "../src/core/db/index.ts";
+import { evaluateTarget } from "../src/core/scope/policy.ts";
+import { renderHtmlReport } from "../src/core/report/index.ts";
+import { reportInputFromDatabase } from "../src/ui/reportAdapter.ts";
+import type { SessionView } from "../src/ui/session.ts";
+
+const LAB = { localScope: true, localScopeReason: "Home lab server, owner authorized." };
+
+const artifacts = (routes: string[], findings = 0) => ({
+  pages: [],
+  routes: routes.map((path) => ({
+    path,
+    depth: path.split("/").filter(Boolean).length,
+    parentPath: null,
+    observed: true,
+    source: "html-link" as const,
+    confidence: "observed" as const,
+  })),
+  resources: [],
+  components: [],
+  relationships: [],
+  findings: Array.from({ length: findings }, (_, index) => ({
+    category: "source-map-exposure",
+    severity: "medium" as const,
+    title: `Finding ${index}`,
+    detail: null,
+    evidence: null,
+    redacted: false,
+  })),
+  checks: [],
+  blocked: [] as [],
+  errors: [],
+});
+
+function sessionView(targetUrl: string, sessionId: string): SessionView {
+  return {
+    sessionId,
+    targetUrl,
+    localScopeEnabled: true,
+    localScopeReason: LAB.localScopeReason,
+    policyVersion: "1.0",
+    addressClass: "loopback",
+    startedAt: "2026-12-10T10:00:00.000Z",
+  };
+}
+
+test("a report from a stored session lists each decision row", async () => {
+  const opened = await openDatabase();
+  const db = opened.db;
+
+  try {
+    const project = await createProject(db, "History project");
+    const target = await createTarget(db, {
+      projectId: project.project_id,
+      targetUrl: "http://127.0.0.1:8080/",
+      targetDomain: "127.0.0.1",
+      localScope: true,
+      localScopeReason: LAB.localScopeReason,
+    });
+    const session = await startSession(db, target.target_id);
+    const record = evaluateTarget(target.target_url, LAB);
+
+    await recordScopeDecision(db, session.session_id, { record: record.record, addresses: ["127.0.0.1"] });
+    await saveArtifacts(db, session.session_id, artifacts(["/", "/user", "/user/profile"], 1));
+    await finishSession(db, session.session_id, "complete");
+
+    const stored = {
+      decisions: await db.query<import("../src/core/db/index.ts").ScopeDecisionRow>(
+        `select decision_id, session_id, url, host, host_kind, address_class, addresses, decision,
+                reason, dns_required, warnings, policy_version, evaluated_at
+           from scope_decision where session_id = $1 order by evaluated_at asc`,
+        [session.session_id],
+      ),
+      artifacts: await loadSessionArtifacts(db, session.session_id),
+    };
+
+    const input = reportInputFromDatabase(
+      sessionView(target.target_url, session.session_id),
+      { decisions: stored.decisions.rows, artifacts: stored.artifacts },
+    );
+    const html = renderHtmlReport(input);
+
+    assert.equal(input.decisions?.length, 1);
+    assert.ok(html.includes("allowed-local-scope"));
+    assert.ok(html.includes("/user/profile"));
+    assert.ok(html.includes("Finding 0"));
+  } finally {
+    await db.close();
+  }
+});
+
+test("comparing two snapshots lists added and removed routes", async () => {
+  const opened = await openDatabase();
+  const db = opened.db;
+
+  try {
+    const project = await createProject(db, "History project");
+    const target = await createTarget(db, {
+      projectId: project.project_id,
+      targetUrl: "http://127.0.0.1:8080/",
+      targetDomain: "127.0.0.1",
+      localScope: true,
+      localScopeReason: LAB.localScopeReason,
+    });
+    const before = await startSession(db, target.target_id);
+    const after = await startSession(db, target.target_id);
+
+    await saveArtifacts(db, before.session_id, artifacts(["/", "/old"]));
+    await saveArtifacts(db, after.session_id, artifacts(["/", "/new"]));
+
+    const diff = await compareSessionSnapshots(db, before.session_id, after.session_id);
+
+    assert.deepEqual(diff.addedRoutes, ["/new"]);
+    assert.deepEqual(diff.removedRoutes, ["/old"]);
+  } finally {
+    await db.close();
+  }
+});

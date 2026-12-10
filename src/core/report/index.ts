@@ -21,4 +21,4 @@ export type { PdfLine } from "./pdf.ts";
 export { renderPdfReport } from "./pdfReport.ts";
 export { compareScope } from "./compare.ts";
 export type { ComparisonRow, ScopeComparison } from "./compare.ts";
-export type { ReportDecision, ReportInput } from "./types.ts";
+export type { ReportArtifacts, ReportDecision, ReportInput } from "./types.ts";

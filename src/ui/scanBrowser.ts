@@ -7,6 +7,7 @@ export interface ScanResult {
   requestedUrl: string;
   finalUrl: string;
   status: number;
+  html: string;
   title: string | null;
   links: ScannedLink[];
   resources: ScannedResource[];
@@ -15,9 +16,14 @@ export interface ScanResult {
   error: string | null;
 }
 
+export interface ScanAuth {
+  headers?: Record<string, string>;
+  cookies?: Array<{ name: string; value: string }>;
+}
+
 export async function runScan(
   requestedUrl: string,
-  options: { localScope: boolean; localScopeReason?: string | null },
+  options: { localScope: boolean; localScopeReason?: string | null; auth?: ScanAuth },
 ): Promise<ScanResult> {
   const api = (window as unknown as { electronAPI?: { scanPage: (payload: unknown) => Promise<ScanResult> } }).electronAPI;
   if (api !== undefined) {
@@ -25,6 +31,8 @@ export async function runScan(
       requestedUrl,
       localScope: options.localScope === true,
       localScopeReason: options.localScopeReason ?? null,
+      headers: options.auth?.headers,
+      cookies: options.auth?.cookies,
     });
   }
   return scanPage(requestedUrl, options);
@@ -32,7 +40,7 @@ export async function runScan(
 
 export async function scanPage(
   requestedUrl: string,
-  options: { localScope: boolean; localScopeReason?: string | null },
+  options: { localScope: boolean; localScopeReason?: string | null; auth?: ScanAuth },
 ): Promise<ScanResult> {
   const decision = evaluateTarget(requestedUrl, {
     localScope: options.localScope === true,
@@ -44,6 +52,7 @@ export async function scanPage(
       requestedUrl,
       finalUrl: requestedUrl,
       status: 0,
+      html: "",
       title: null,
       links: [],
       resources: [],
@@ -54,13 +63,17 @@ export async function scanPage(
   }
 
   try {
-    const response = await fetch(requestedUrl, { redirect: "follow" });
+    const response = await fetch(requestedUrl, {
+      redirect: "follow",
+      headers: options.auth?.headers,
+    });
     const html = await response.text();
     const parsed = parseHtml(html, response.url);
     return {
       requestedUrl,
       finalUrl: response.url,
       status: response.status,
+      html,
       title: parsed.title,
       links: parsed.links,
       resources: parsed.resources,
@@ -79,6 +92,7 @@ export async function scanPage(
       requestedUrl,
       finalUrl: requestedUrl,
       status: 0,
+      html: "",
       title: null,
       links: [],
       resources: [],

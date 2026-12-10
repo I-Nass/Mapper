@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   compareScope,
@@ -8,7 +8,10 @@ import {
   renderPdfReport,
 } from "../../core/report/index.ts";
 import { downloadFile } from "../download.ts";
-import { reportFileName, reportInputFromSession } from "../reportAdapter.ts";
+import { getDatabase } from "../db.ts";
+import { listScopeDecisions, type ScopeDecisionRow } from "../../core/db/scopeRepository.ts";
+import { loadSessionArtifacts, type SessionArtifacts } from "../../core/db/artifactRepository.ts";
+import { reportFileName, reportInputFromDatabase, reportInputFromSession } from "../reportAdapter.ts";
 import { formatTime, type SessionView } from "../session.ts";
 
 interface ReportsProps {
@@ -27,8 +30,47 @@ export function Reports({ sessions, current }: ReportsProps) {
 
   const [beforeId, setBeforeId] = useState<string | null>(newestFirst[1]?.sessionId ?? null);
   const [afterId, setAfterId] = useState<string | null>(newestFirst[0]?.sessionId ?? null);
+  const [stored, setStored] = useState<{
+    decisions: ScopeDecisionRow[];
+    artifacts: SessionArtifacts;
+  } | null>(null);
 
-  const input = selected === null ? null : reportInputFromSession(selected);
+  useEffect(() => {
+    let active = true;
+    setStored(null);
+    const dbSessionId = selected?.dbSessionId ?? null;
+    if (dbSessionId === null) {
+      return () => {
+        active = false;
+      };
+    }
+
+    void (async () => {
+      try {
+        const db = await getDatabase();
+        const [decisions, artifacts] = await Promise.all([
+          listScopeDecisions(db, dbSessionId),
+          loadSessionArtifacts(db, dbSessionId),
+        ]);
+        if (active) {
+          setStored({ decisions, artifacts });
+        }
+      } catch (error) {
+        console.warn("Mapper could not load the stored report rows.", error);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [selected?.dbSessionId]);
+
+  const input =
+    selected === null
+      ? null
+      : stored === null
+        ? reportInputFromSession(selected)
+        : reportInputFromDatabase(selected, stored);
   const html = input === null ? "" : renderHtmlReport(input);
 
   const before = newestFirst.find((entry) => entry.sessionId === beforeId) ?? null;
@@ -104,7 +146,7 @@ export function Reports({ sessions, current }: ReportsProps) {
       </div>
 
       <p className="panel-note">
-        Decision rows come from the session evidence. This build records the scope values only.
+        Decision rows and discovered artifacts come from the stored session when Mapper has saved it.
       </p>
 
       <iframe

@@ -6,12 +6,15 @@ import { TargetForm } from "./components/TargetForm.tsx";
 import { TopNav, type TabId } from "./components/TopNav.tsx";
 import { markFirstRunSeen, shouldShowFirstRunNote } from "./firstRun.ts";
 import { Help } from "./views/Help.tsx";
-import { runScan } from "./scanBrowser.ts";
+import { runScan, type ScanAuth } from "./scanBrowser.ts";
 import { persistScan } from "./data.ts";
 import { setBrowserScope } from "./guardedFetch.ts";
 import { Reports } from "./views/Reports.tsx";
 import { ScanHistory } from "./views/ScanHistory.tsx";
 import { SessionView as SessionPanel } from "./views/SessionView.tsx";
+import { Structure } from "./views/Structure.tsx";
+import { Technology } from "./views/Technology.tsx";
+import { Visual } from "./views/Visual.tsx";
 import { loadSessions, saveSessions, type SessionView } from "./session.ts";
 
 function storageOrNull(): Storage | null {
@@ -30,14 +33,16 @@ export function App() {
   const [firstRun, setFirstRun] = useState(() => shouldShowFirstRunNote(storage));
   const [scanResult, setScanResult] = useState<import("./scanBrowser.ts").ScanResult | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [selectedRoute, setSelectedRoute] = useState<string | null>(null);
 
-  function handleStart(next: SessionView) {
+  function handleStart(next: SessionView, auth?: ScanAuth) {
     const all = [...sessions, next];
     setSessions(all);
     saveSessions(storage, all);
     setSession(next);
     setBrowserScope(next);
     setScanResult(null);
+    setSelectedRoute(null);
     setScanning(true);
     setTab("structure");
 
@@ -45,10 +50,25 @@ export function App() {
       const result = await runScan(next.targetUrl, {
         localScope: next.localScopeEnabled,
         localScopeReason: next.localScopeReason,
+        auth,
       });
       setScanResult(result);
       setScanning(false);
-      void persistScan(next, result as never, storage);
+      void (async () => {
+        const dbSessionId = await persistScan(next, result as never, storage, auth !== undefined);
+        if (dbSessionId !== null) {
+          setSession((current) =>
+            current !== null && current.sessionId === next.sessionId ? { ...current, dbSessionId } : current,
+          );
+          setSessions((current) => {
+            const updated = current.map((entry) =>
+              entry.sessionId === next.sessionId ? { ...entry, dbSessionId } : entry,
+            );
+            saveSessions(storage, updated);
+            return updated;
+          });
+        }
+      })();
     })();
   }
 
@@ -56,8 +76,14 @@ export function App() {
     setSession(entry);
     setBrowserScope(entry);
     setScanResult(null);
+    setSelectedRoute(null);
     setScanning(false);
     setTab("structure");
+  }
+
+  function handleSelectRoute(route: string) {
+    setSelectedRoute(route);
+    setTab("visual");
   }
 
   function handleDismissFirstRun() {
@@ -75,8 +101,12 @@ export function App() {
             <FirstRunNote onDismiss={handleDismissFirstRun} onOpenHelp={() => setTab("help")} />
           ) : null}
         {tab === "new" ? <TargetForm onStart={handleStart} /> : null}
-        {tab === "structure" ? <SessionPanel session={session} view="structure" result={scanResult} scanning={scanning} /> : null}
+        {tab === "structure" ? (
+          <Structure session={session} result={scanResult} scanning={scanning} onSelect={handleSelectRoute} />
+        ) : null}
+        {tab === "visual" ? <Visual session={session} result={scanResult} route={selectedRoute} /> : null}
         {tab === "resources" ? <SessionPanel session={session} view="resources" result={scanResult} scanning={scanning} /> : null}
+        {tab === "technology" ? <Technology session={session} result={scanResult} /> : null}
         {tab === "findings" ? <SessionPanel session={session} view="findings" result={scanResult} scanning={scanning} /> : null}
         {tab === "history" ? <ScanHistory sessions={sessions} onOpen={handleOpen} /> : null}
         {tab === "reports" ? <Reports sessions={sessions} current={session} /> : null}

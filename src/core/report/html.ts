@@ -53,6 +53,38 @@ export function renderHtmlReport(input: ReportInput, now: Date = new Date()): st
           .map((row) => `          <tr>${row.map(cell).join("")}</tr>`)
           .join("\n");
 
+  const artifacts = input.artifacts;
+  const routeRowsHtml =
+    artifacts === undefined || artifacts.routes.length === 0
+      ? `          <tr><td colspan="3">No route recorded.</td></tr>`
+      : artifacts.routes
+          .map((route) => `          <tr>${cell(route.path)}${cell(route.confidence)}${cell(route.observed ? "observed" : "inferred")}</tr>`)
+          .join("\n");
+  const resourceRowsHtml =
+    artifacts === undefined || artifacts.resources.length === 0
+      ? `          <tr><td colspan="3">No resource recorded.</td></tr>`
+      : artifacts.resources
+          .map((resource) => `          <tr>${cell(resource.url)}${cell(resource.kind)}${cell(resource.bytes === undefined || resource.bytes === null ? "" : String(resource.bytes))}</tr>`)
+          .join("\n");
+  const technologyRowsHtml =
+    artifacts === undefined || artifacts.technologies.length === 0
+      ? `          <tr><td colspan="3">No technology recorded.</td></tr>`
+      : artifacts.technologies
+          .map((technology) => `          <tr>${cell(technology.name)}${cell(technology.category ?? "")}${cell((technology.evidence ?? []).join(", "))}</tr>`)
+          .join("\n");
+  const findingRowsHtml =
+    artifacts === undefined || artifacts.findings.length === 0
+      ? `          <tr><td colspan="4">No finding recorded.</td></tr>`
+      : artifacts.findings
+          .map((finding) => `          <tr>${cell(finding.title)}${cell(finding.category)}${cell(finding.severity)}${cell(finding.evidence ?? "")}</tr>`)
+          .join("\n");
+  const reconstructionRowsHtml =
+    artifacts === undefined || artifacts.reconstructions.length === 0
+      ? `          <tr><td colspan="3">No reconstruction recorded.</td></tr>`
+      : artifacts.reconstructions
+          .map((entry) => `          <tr>${cell(entry.route)}${cell(entry.classification)}${cell(entry.device ?? "")}</tr>`)
+          .join("\n");
+
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -105,9 +137,54 @@ ${blockedRows}
       </table>
     </section>
 
+    <section id="structure">
+      <h2>Discovered routes</h2>
+      <table>
+        <thead><tr><th scope="col">Path</th><th scope="col">Confidence</th><th scope="col">Evidence</th></tr></thead>
+        <tbody>
+${routeRowsHtml}
+        </tbody>
+      </table>
+    </section>
+
+    <section id="resources">
+      <h2>Resources</h2>
+      <table>
+        <thead><tr><th scope="col">URL</th><th scope="col">Kind</th><th scope="col">Bytes</th></tr></thead>
+        <tbody>
+${resourceRowsHtml}
+        </tbody>
+      </table>
+    </section>
+
+    <section id="technology">
+      <h2>Technology</h2>
+      <table>
+        <thead><tr><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Evidence</th></tr></thead>
+        <tbody>
+${technologyRowsHtml}
+        </tbody>
+      </table>
+    </section>
+
     <section id="findings">
       <h2>Findings</h2>
-      <p class="meta">No finding is recorded in this phase. The scope evidence above is the full content of this report.</p>
+      <table>
+        <thead><tr><th scope="col">Title</th><th scope="col">Category</th><th scope="col">Severity</th><th scope="col">Evidence</th></tr></thead>
+        <tbody>
+${findingRowsHtml}
+        </tbody>
+      </table>
+    </section>
+
+    <section id="reconstruction">
+      <h2>Reconstruction summaries</h2>
+      <table>
+        <thead><tr><th scope="col">Route</th><th scope="col">Classification</th><th scope="col">Device</th></tr></thead>
+        <tbody>
+${reconstructionRowsHtml}
+        </tbody>
+      </table>
     </section>
 
     <section id="decisions">

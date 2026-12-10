@@ -47,6 +47,10 @@ export interface GuardOptions {
   limiter?: RequestLimiter;
   /** Overrides the User-Agent header. */
   userAgent?: string;
+  /** Extra request headers for an authorized authenticated session. */
+  headers?: Record<string, string>;
+  /** Cookies for an authorized authenticated session. Held in memory only. */
+  cookies?: Array<{ name: string; value: string; domain?: string }>;
   /** Test hook. Default is the system resolver. */
   resolver?: AddressResolver;
 }
@@ -154,6 +158,8 @@ export interface ResolvedGuardOptions {
   maxRequestsPerMinute: number;
   limiter: RequestLimiter;
   userAgent: string;
+  headers: Record<string, string>;
+  cookies: Array<{ name: string; value: string; domain?: string }>;
   resolver: AddressResolver;
 }
 
@@ -183,6 +189,8 @@ function resolveOptions(options: GuardOptions): ResolvedGuardOptions {
     maxRequestsPerMinute,
     limiter: options.limiter ?? createRequestLimiter(maxRequestsPerMinute),
     userAgent: options.userAgent ?? "Mapper/0.1 (authorized reconnaissance)",
+    headers: options.headers ?? {},
+    cookies: options.cookies ?? [],
     resolver: options.resolver ?? systemResolver,
   };
 }
@@ -397,9 +405,13 @@ function sendOnce(targetUrl: string, check: GuardCheck, options: ResolvedGuardOp
         method: "GET",
         agent,
         headers: {
+          ...options.headers,
           host: url.host,
           "user-agent": options.userAgent,
           accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          ...(options.cookies.length === 0
+            ? {}
+            : { cookie: options.cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ") }),
         },
       },
       (response) => {

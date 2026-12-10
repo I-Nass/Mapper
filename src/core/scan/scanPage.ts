@@ -15,6 +15,7 @@ export interface ScanResult {
   requestedUrl: string;
   finalUrl: string;
   status: number;
+  html: string;
   title: string | null;
   links: ScannedLink[];
   resources: ScannedResource[];
@@ -25,7 +26,12 @@ export interface ScanResult {
 
 export async function scanPage(
   requestedUrl: string,
-  options: { localScope: boolean; localScopeReason?: string | null },
+  options: {
+    localScope: boolean;
+    localScopeReason?: string | null;
+    headers?: Record<string, string>;
+    cookies?: Array<{ name: string; value: string }>;
+  },
 ): Promise<ScanResult> {
   if (typeof window !== "undefined") {
     return scanPageInBrowser(requestedUrl, options);
@@ -35,6 +41,8 @@ export async function scanPage(
     const result = await secureFetch(requestedUrl, {
       localScope: options.localScope === true,
       localScopeReason: options.localScopeReason ?? null,
+      headers: options.headers,
+      cookies: options.cookies,
     });
 
     const parsed = parseHtml(result.body, result.url);
@@ -43,6 +51,7 @@ export async function scanPage(
       requestedUrl,
       finalUrl: result.url,
       status: result.status,
+      html: result.body,
       title: parsed.title,
       links: parsed.links,
       resources: parsed.resources,
@@ -55,6 +64,7 @@ export async function scanPage(
       requestedUrl,
       finalUrl: requestedUrl,
       status: 0,
+      html: "",
       title: null,
       links: [],
       resources: [],
@@ -79,6 +89,7 @@ async function scanPageInBrowser(
       requestedUrl,
       finalUrl: requestedUrl,
       status: 0,
+      html: "",
       title: null,
       links: [],
       resources: [],
@@ -99,6 +110,7 @@ async function scanPageInBrowser(
       requestedUrl,
       finalUrl: response.url,
       status: response.status,
+      html,
       title: parsed.title,
       links: parsed.links,
       resources: parsed.resources,
@@ -117,6 +129,7 @@ async function scanPageInBrowser(
       requestedUrl,
       finalUrl: requestedUrl,
       status: 0,
+      html: "",
       title: null,
       links: [],
       resources: [],

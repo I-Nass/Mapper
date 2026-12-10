@@ -36,3 +36,16 @@ A report of a public session has no banner.
 ### Help
 
 The Help tab has the steps to find the switch and an explanation of the chip.
+
+## 0.3.0 - structure, technology, visual and exposure
+
+- Structure view with an accessible route tree, a 2D graph and an optional 3D view. Each node shows its confidence word.
+- Visual view with a sanitised reconstruction for desktop, tablet and mobile, and ARC confidence scores.
+- Technology view with React, Next.js, Vue and Angular signatures. Every match lists its evidence.
+- Exposure findings for source maps, public configuration, secret-like tokens and HTML comments. Secret-like values are redacted.
+- Optional authorized session fields for an authorization header and a cookie. Mapper keeps them in memory for one scan only.
+- Reports can read decisions and artifacts from the stored session. Snapshots compare routes between two sessions.
+- Guard closes a blocked WebSocket with code 1008 and blocks service-worker traffic. A Playwright adapter is available when Playwright is installed.
+- Distribution config for Windows portable and NSIS, and Linux AppImage, DEB and RPM. Database recovery warns before a fresh start.
+
+Playwright is not installed on the build machine. The real browser test is opt-in with `MAPPER_PLAYWRIGHT=1`.

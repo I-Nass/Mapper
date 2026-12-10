@@ -2239,11 +2239,19 @@ Follow-up work after Phase 7, completed in the same codebase:
 - Desktop shell: the Electron binary is installed and `npm run desktop` starts the app.
 - Verified with a local test server on 127.0.0.1:8090 with local scope on: the scan returned status 200 and the page title. The service worker no longer blocks the app shell.
 
-Implementation plan phases 0 to 2 are complete:
+Implementation plan phases 0 to 10 are complete:
 
 - Phase 0: shared HTML parser in `src/core/scan/parseHtml.ts`, package metadata at `0.2.0`.
 - Phase 1: WebSocket and service-worker handling in `src/core/net/browserGuard.ts`, Playwright adapter in `src/core/net/playwrightAdapter.ts`.
 - Phase 2: migration `0003_recon_artifacts.sql`, discovery crawler, CSS, JavaScript and manifest parsers, and the artifact repository.
+- Phase 3: route hierarchy, component grouping, graph layout, accessible tree, 2D graph and 3D view.
+- Phase 4: technology signatures and detection for React, Next.js, Vue and Angular.
+- Phase 5: CSS association, layout model, sanitised reconstruction and ARC scoring.
+- Phase 6: optional CSS-3D route view. The 2D tree stays the accessible fallback.
+- Phase 7: exposure detection and redaction, saved findings and the Findings view.
+- Phase 8: optional authorization header and cookie fields. Values stay in memory and never enter decisions or reports.
+- Phase 9: reports read decisions and artifacts from the stored session. Snapshots compare routes and resources.
+- Phase 10: electron-builder configuration, distribution scripts, Playwright provisioning note and database recovery warning.
 
 The first real scan of a public target was `https://wikipedia.org/`. Mapper followed the redirect to `https://www.wikipedia.org/`, checked both hosts through the DNS rule with the switch off, and wrote an HTML and a JSON report. The report has no local scope banner, as Section 25.7 requires for a public session. The scan files are in `reports/`, which Git ignores.
 

@@ -8,6 +8,45 @@
 import type { CrawlResult } from "../discovery/crawler.ts";
 import type { Database } from "./migrate.ts";
 
+export interface StoredRoute {
+  path: string;
+  depth: number;
+  parent_path: string | null;
+  observed: boolean;
+  confidence: string;
+  source: string;
+}
+
+export interface StoredResource {
+  url: string;
+  kind: string;
+  content_type: string | null;
+  bytes: number | null;
+  sha256: string | null;
+}
+
+export interface StoredComponent {
+  name: string;
+  origin: string;
+  confidence: string;
+}
+
+export interface StoredFinding {
+  category: string;
+  severity: string;
+  title: string;
+  detail: string | null;
+  evidence: string | null;
+  redacted: boolean;
+}
+
+export interface SessionArtifacts {
+  routes: StoredRoute[];
+  resources: StoredResource[];
+  components: StoredComponent[];
+  findings: StoredFinding[];
+}
+
 export interface SavedArtifacts {
   routes: number;
   resources: number;
@@ -75,5 +114,34 @@ export async function saveArtifacts(
     relationships: result.relationships.length,
     findings: result.findings.length,
     evidence: 0,
+  };
+}
+
+export async function loadSessionArtifacts(db: Database, sessionId: string): Promise<SessionArtifacts> {
+  const routes = await db.query<StoredRoute>(
+    `select path, depth, parent_path, observed, confidence, source
+       from route where session_id = $1 order by depth asc, path asc`,
+    [sessionId],
+  );
+  const resources = await db.query<StoredResource>(
+    `select url, kind, content_type, bytes, sha256
+       from resource where session_id = $1 order by kind asc, url asc`,
+    [sessionId],
+  );
+  const components = await db.query<StoredComponent>(
+    `select name, origin, confidence from component where session_id = $1 order by name asc`,
+    [sessionId],
+  );
+  const findings = await db.query<StoredFinding>(
+    `select category, severity, title, detail, evidence, redacted
+       from finding where session_id = $1 order by severity desc, title asc`,
+    [sessionId],
+  );
+
+  return {
+    routes: routes.rows,
+    resources: resources.rows,
+    components: components.rows,
+    findings: findings.rows,
   };
 }

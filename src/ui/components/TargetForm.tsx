@@ -7,10 +7,11 @@ import {
   evaluateFormTarget,
 } from "../scopeForm.ts";
 import { sessionFromRecord, type SessionView } from "../session.ts";
+import type { ScanAuth } from "../scanBrowser.ts";
 import { ScopeDialog } from "./ScopeDialog.tsx";
 
 interface TargetFormProps {
-  onStart: (session: SessionView) => void;
+  onStart: (session: SessionView, auth?: ScanAuth) => void;
 }
 
 /** New Reconnaissance form (Section 25.5). */
@@ -22,6 +23,9 @@ export function TargetForm({ onStart }: TargetFormProps) {
   const [enabledAt, setEnabledAt] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null);
+  const [authHeader, setAuthHeader] = useState("");
+  const [cookieName, setCookieName] = useState("");
+  const [cookieValue, setCookieValue] = useState("");
 
   const classification = classifyInput(url);
 
@@ -60,7 +64,17 @@ export function TargetForm({ onStart }: TargetFormProps) {
     }
 
     setBlocked(null);
-    onStart(sessionFromRecord(decision.record, new Date(), enabledAt));
+    const auth: ScanAuth = {};
+    if (authHeader.trim() !== "") {
+      auth.headers = { authorization: authHeader.trim() };
+    }
+    if (cookieName.trim() !== "" && cookieValue.trim() !== "") {
+      auth.cookies = [{ name: cookieName.trim(), value: cookieValue.trim() }];
+    }
+    onStart(
+      sessionFromRecord(decision.record, new Date(), enabledAt),
+      auth.headers === undefined && auth.cookies === undefined ? undefined : auth,
+    );
   }
 
   return (
@@ -118,6 +132,46 @@ export function TargetForm({ onStart }: TargetFormProps) {
             </button>
           </div>
         ) : null}
+
+        <fieldset className="field auth-field">
+          <legend>Authorized session (optional)</legend>
+          <label htmlFor="auth-header">Authorization header</label>
+          <input
+            id="auth-header"
+            type="password"
+            autoComplete="off"
+            value={authHeader}
+            onChange={(event) => setAuthHeader(event.target.value)}
+            placeholder="Bearer token"
+          />
+          <div className="auth-cookie-row">
+            <div>
+              <label htmlFor="cookie-name">Cookie name</label>
+              <input
+                id="cookie-name"
+                type="text"
+                autoComplete="off"
+                value={cookieName}
+                onChange={(event) => setCookieName(event.target.value)}
+                placeholder="session"
+              />
+            </div>
+            <div>
+              <label htmlFor="cookie-value">Cookie value</label>
+              <input
+                id="cookie-value"
+                type="password"
+                autoComplete="off"
+                value={cookieValue}
+                onChange={(event) => setCookieValue(event.target.value)}
+              />
+            </div>
+          </div>
+          <p className="field-hint">
+            Mapper keeps this value in memory for this scan only. It does not save it in the database,
+            the decisions or the report. Use only an account and session that you are authorized to use.
+          </p>
+        </fieldset>
 
         {blocked !== null ? (
           <div className="blocked-message" role="alert">

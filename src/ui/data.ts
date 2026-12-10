@@ -1,4 +1,6 @@
 import { getDatabase } from "./db.ts";
+import { analyseExposure } from "../core/exposure/detect.ts";
+import { saveArtifacts } from "../core/db/artifactRepository.ts";
 import {
   createProject,
   createTarget,
@@ -23,7 +25,12 @@ async function projectIdFor(storage: Storage | null): Promise<string> {
 }
 
 /** Save one scan to the database. Failures are logged and ignored. */
-export async function persistScan(session: SessionView, result: ScanResult, storage: Storage | null): Promise<void> {
+export async function persistScan(
+  session: SessionView,
+  result: ScanResult,
+  storage: Storage | null,
+  authenticated = false,
+): Promise<string | null> {
   try {
     const db = await getDatabase();
     const projectId = await projectIdFor(storage);
@@ -41,6 +48,7 @@ export async function persistScan(session: SessionView, result: ScanResult, stor
     });
 
     const dbSession = await startSession(db, target.target_id, {
+      sessionType: authenticated ? "authenticated" : "unauthenticated",
       configuration: { source: "ui" },
     });
 
@@ -51,8 +59,28 @@ export async function persistScan(session: SessionView, result: ScanResult, stor
       });
     }
 
+    const findings = analyseExposure({
+      resources: result.resources.map((resource) => ({ url: resource.url, kind: resource.kind })),
+      bodies: new Map([[result.finalUrl, result.html]]),
+    });
+    if (findings.length > 0) {
+      await saveArtifacts(db, dbSession.session_id, {
+        pages: [],
+        routes: [],
+        resources: [],
+        components: [],
+        relationships: [],
+        findings,
+        checks: [],
+        blocked: [],
+        errors: [],
+      });
+    }
+
     await finishSession(db, dbSession.session_id, result.error === null ? "complete" : "failed");
+    return dbSession.session_id;
   } catch (error) {
     console.warn("Mapper could not save the scan to the database.", error);
+    return null;
   }
 }

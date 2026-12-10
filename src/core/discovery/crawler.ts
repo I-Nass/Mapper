@@ -15,6 +15,7 @@ import {
   type AddressResolver,
   type GuardCheck,
 } from "../net/guard.ts";
+import { analyseExposure } from "../exposure/detect.ts";
 import { parseHtml } from "../scan/parseHtml.ts";
 import { parseCss } from "./parseCss.ts";
 import { parseJs } from "./parseJs.ts";
@@ -155,6 +156,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const components = new Map<string, DiscoveredComponent>();
   const relationships: DiscoveredRelationship[] = [];
   const checks: GuardCheck[] = [];
+  const bodies = new Map<string, string>();
+  const headers: Record<string, string> = {};
   const errors: Array<{ url: string; message: string }> = [];
   const pages: CrawlResult["pages"] = [];
   let resourceFetches = 0;
@@ -206,6 +209,12 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
       });
       checks.push(...result.checks);
+      bodies.set(resource.url, result.body);
+      for (const [name, value] of Object.entries(result.headers)) {
+        if (typeof value === "string") {
+          headers[name] = value;
+        }
+      }
 
       const updated: DiscoveredResource = {
         ...resource,
@@ -337,6 +346,12 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
       });
       checks.push(...result.checks);
+      bodies.set(result.url, result.body);
+      for (const [name, value] of Object.entries(result.headers)) {
+        if (typeof value === "string") {
+          headers[name] = value;
+        }
+      }
       const parsed = parseHtml(result.body, result.url);
       data = {
         url: result.url,
@@ -444,13 +459,19 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     }
   }
 
+  const findings = analyseExposure({
+    resources: [...resourceUrls.values()],
+    bodies,
+    headers,
+  });
+
   return {
     pages,
     routes: [...routes.values()],
     resources: [...resourceUrls.values()],
     components: [...components.values()],
     relationships,
-    findings: [],
+    findings,
     checks,
     blocked: [],
     errors,

@@ -1,3 +1,4 @@
+import { analyseExposure } from "../../core/exposure/detect.ts";
 import { ScopeChip, chipLabel } from "../components/ScopeChip.tsx";
 import type { ScanResult } from "../scanBrowser.ts";
 import { formatTime, type SessionView } from "../session.ts";
@@ -106,12 +107,31 @@ function renderView(view: keyof typeof TITLES, result: ScanResult) {
     );
   }
 
+  const findings = analyseExposure({
+    resources: result.resources.map((resource) => ({ url: resource.url, kind: resource.kind })),
+    bodies: new Map([[result.finalUrl, result.html]]),
+  });
+
   return (
     <>
       <p className="panel-note">
         Status {result.status}. {result.links.length} links, {result.resources.length} resources,{" "}
-        {result.forms.length} forms.
+        {result.forms.length} forms. {findings.length} exposure findings.
       </p>
+      {findings.length > 0 ? (
+        <ul className="result-list">
+          {findings.map((finding, index) => (
+            <li key={`${finding.category}-${index}`}>
+              <strong>{finding.title}</strong>{" "}
+              <span className={`confidence-badge confidence-${finding.severity}`}>{finding.severity}</span>
+              <p className="panel-note">{finding.detail}</p>
+              <p className="panel-note">Evidence: {finding.evidence}</p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="panel-note">No exposure finding in the fetched page.</p>
+      )}
       {result.forms.length > 0 ? (
         <>
           <h2>Forms</h2>

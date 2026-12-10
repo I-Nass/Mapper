@@ -1,0 +1,39 @@
+appId: com.mapper.recon
+productName: Mapper
+copyright: Mapper
+
+directories:
+  output: release
+  buildResources: assets
+
+files:
+  - dist/**
+  - electron/**
+  - package.json
+
+extraResources:
+  - from: src/core
+    to: src/core
+
+asar: true
+
+win:
+  target:
+    - portable
+    - nsis
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+linux:
+  target:
+    - AppImage
+    - deb
+    - rpm
+  category: Development
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+
+publish: null
