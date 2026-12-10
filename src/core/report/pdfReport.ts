@@ -1,0 +1,59 @@
+/**
+ * PDF report (Section 25.7, Phase 5).
+ *
+ * The banner goes at the top of the first page. The scope section follows,
+ * then the blocked addresses and the decision rows.
+ */
+
+import { renderPdf, type PdfLine } from "./pdf.ts";
+import { buildScopeSection, decisionRows } from "./scope.ts";
+import type { ReportInput } from "./types.ts";
+
+export function renderPdfReport(input: ReportInput, now: Date = new Date()): Uint8Array {
+  const scope = buildScopeSection(input);
+  const generatedAt = input.generatedAt ?? now.toISOString();
+  const lines: PdfLine[] = [];
+
+  if (scope.banner !== null) {
+    lines.push({ text: "Local scope was enabled for this assessment.", size: 12, bold: true, spaceBefore: 10 });
+    lines.push({
+      text: "Mapper contacted private or loopback addresses. Results describe a host on a local or private network, not a host on the public internet.",
+      size: 10,
+    });
+  }
+
+  lines.push({ text: "Mapper assessment report", size: 18, bold: true, spaceBefore: scope.banner === null ? 0 : 16 });
+  lines.push({ text: `Target ${input.target.url}`, size: 11 });
+  lines.push({ text: `Session started ${input.session.startedAt}`, size: 11 });
+  lines.push({ text: `Status ${input.session.status ?? "recorded"}`, size: 11 });
+  lines.push({ text: `Report generated ${generatedAt}`, size: 11 });
+
+  lines.push({ text: "Assessment scope", size: 14, bold: true, spaceBefore: 18 });
+  for (const row of scope.rows) {
+    lines.push({ text: `${row.label}: ${row.value}`, size: 11 });
+  }
+
+  lines.push({ text: "Blocked addresses", size: 14, bold: true, spaceBefore: 18 });
+  if (scope.blocked.length === 0) {
+    lines.push({ text: "No blocked address in this session.", size: 11 });
+  } else {
+    for (const row of scope.blocked) {
+      lines.push({ text: `${row.url} (${row.addressClass}) - ${row.reason}`, size: 11 });
+    }
+  }
+
+  lines.push({ text: "Scope decisions", size: 14, bold: true, spaceBefore: 18 });
+  const decisions = input.decisions ?? [];
+  if (decisions.length === 0) {
+    lines.push({ text: "No decision recorded.", size: 11 });
+  } else {
+    for (const row of decisionRows(decisions)) {
+      const addresses = row[4] === "" ? "" : ` [${row[4]}]`;
+      lines.push({ text: `${row[0]} ${row[1]} - ${row[2]}${addresses}`, size: 10 });
+    }
+  }
+
+  lines.push({ text: `Policy version ${scope.policyVersion}.`, size: 10, spaceBefore: 18 });
+
+  return renderPdf(lines);
+}

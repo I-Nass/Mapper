@@ -1,0 +1,62 @@
+import { ScopeChip, chipLabel } from "./ScopeChip.tsx";
+import type { SessionView } from "../session.ts";
+
+export type TabId = "new" | "structure" | "resources" | "findings" | "history" | "reports" | "help";
+
+const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
+  { id: "new", label: "New scan" },
+  { id: "structure", label: "Structure" },
+  { id: "resources", label: "Resources" },
+  { id: "findings", label: "Findings" },
+  { id: "history", label: "Scan History" },
+  { id: "reports", label: "Reports" },
+  { id: "help", label: "Help" },
+];
+
+interface TopNavProps {
+  tab: TabId;
+  onTab: (tab: TabId) => void;
+  session: SessionView | null;
+}
+
+export function TopNav({ tab, onTab, session }: TopNavProps) {
+  return (
+    <header className="top-nav">
+      <div className="brand">
+        <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <circle cx="16" cy="16" r="5" fill="#477DAF" />
+          <circle cx="6" cy="7" r="2.5" fill="#477DAF" />
+          <circle cx="26" cy="6" r="2.5" fill="#477DAF" />
+          <circle cx="27" cy="26" r="2.5" fill="#477DAF" />
+          <g stroke="#477DAF" strokeWidth="1.8" strokeLinecap="round">
+            <line x1="13" y1="13" x2="8" y2="9" />
+            <line x1="19" y1="13" x2="24" y2="8" />
+            <line x1="19" y1="20" x2="25" y2="24" />
+          </g>
+        </svg>
+        <span className="brand-name">Mapper</span>
+      </div>
+
+      <nav aria-label="Main">
+        <ul className="tabs">
+          {TABS.map((entry) => (
+            <li key={entry.id}>
+              <button
+                type="button"
+                className={`tab ${tab === entry.id ? "tab-active" : ""}`}
+                aria-current={tab === entry.id ? "page" : undefined}
+                onClick={() => onTab(entry.id)}
+              >
+                {entry.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <div className="nav-scope" aria-label={chipLabel(session)}>
+        <ScopeChip session={session} />
+      </div>
+    </header>
+  );
+}

@@ -1,0 +1,46 @@
+import {
+  FIRST_RUN_NOTE,
+  HELP_INTRO,
+  HELP_SECTIONS,
+  RELEASE_NOTE_SUMMARY,
+} from "../helpContent.ts";
+
+export function Help() {
+  return (
+    <section className="panel" aria-labelledby="help-title">
+      <h1 id="help-title">Help: local and private scope</h1>
+      <p className="panel-note">{HELP_INTRO}</p>
+
+      {HELP_SECTIONS.map((section, index) => (
+        <section key={section.title} className="help-section" aria-labelledby={`help-section-${index}`}>
+          <h2 id={`help-section-${index}`}>{section.title}</h2>
+          {section.paragraphs.map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+          {section.steps === undefined ? null : (
+            <ol className="help-steps">
+              {section.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          )}
+        </section>
+      ))}
+
+      <section className="help-section" aria-labelledby="help-first-run">
+        <h2 id="help-first-run">First run</h2>
+        <p>{FIRST_RUN_NOTE}</p>
+      </section>
+
+      <section className="help-section" aria-labelledby="help-release">
+        <h2 id="help-release">Release note</h2>
+        <ul className="help-list">
+          {RELEASE_NOTE_SUMMARY.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+        <p className="panel-note">Full notes: docs/release-notes.md</p>
+      </section>
+    </section>
+  );
+}

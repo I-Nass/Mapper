@@ -1,0 +1,185 @@
+import { useMemo, useState } from "react";
+
+import {
+  compareScope,
+  renderCsvReport,
+  renderHtmlReport,
+  renderJsonReport,
+  renderPdfReport,
+} from "../../core/report/index.ts";
+import { downloadFile } from "../download.ts";
+import { reportFileName, reportInputFromSession } from "../reportAdapter.ts";
+import { formatTime, type SessionView } from "../session.ts";
+
+interface ReportsProps {
+  sessions: readonly SessionView[];
+  current: SessionView | null;
+}
+
+export function Reports({ sessions, current }: ReportsProps) {
+  const newestFirst = useMemo(
+    () => [...sessions].sort((left, right) => right.startedAt.localeCompare(left.startedAt)),
+    [sessions],
+  );
+
+  const [selectedId, setSelectedId] = useState<string | null>(current?.sessionId ?? newestFirst[0]?.sessionId ?? null);
+  const selected = newestFirst.find((entry) => entry.sessionId === selectedId) ?? newestFirst[0] ?? null;
+
+  const [beforeId, setBeforeId] = useState<string | null>(newestFirst[1]?.sessionId ?? null);
+  const [afterId, setAfterId] = useState<string | null>(newestFirst[0]?.sessionId ?? null);
+
+  const input = selected === null ? null : reportInputFromSession(selected);
+  const html = input === null ? "" : renderHtmlReport(input);
+
+  const before = newestFirst.find((entry) => entry.sessionId === beforeId) ?? null;
+  const after = newestFirst.find((entry) => entry.sessionId === afterId) ?? null;
+  const comparison =
+    before !== null && after !== null
+      ? compareScope(reportInputFromSession(before), reportInputFromSession(after))
+      : null;
+
+  function handleExport(format: "html" | "json" | "csv" | "pdf"): void {
+    if (selected === null || input === null) {
+      return;
+    }
+
+    const name = reportFileName(selected, format);
+    if (format === "html") {
+      downloadFile(name, [renderHtmlReport(input)], "text/html;charset=utf-8");
+    } else if (format === "json") {
+      downloadFile(name, [renderJsonReport(input)], "application/json;charset=utf-8");
+    } else if (format === "csv") {
+      downloadFile(name, [renderCsvReport(input)], "text/csv;charset=utf-8");
+    } else {
+      const bytes = renderPdfReport(input);
+      downloadFile(name, [new Uint8Array(bytes)], "application/pdf");
+    }
+  }
+
+  if (selected === null || input === null) {
+    return (
+      <section className="panel" aria-labelledby="reports-title">
+        <h1 id="reports-title">Reports</h1>
+        <p className="panel-note">Start a session to make a report.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="panel panel-wide" aria-labelledby="reports-title">
+      <h1 id="reports-title">Reports</h1>
+      <p className="panel-note">
+        The report keeps the scope values of the session. It shows the banner when the switch was on.
+      </p>
+
+      <div className="field">
+        <label htmlFor="report-session">Session</label>
+        <select
+          id="report-session"
+          value={selected.sessionId}
+          onChange={(event) => setSelectedId(event.target.value)}
+        >
+          {newestFirst.map((entry) => (
+            <option key={entry.sessionId} value={entry.sessionId}>
+              {formatTime(entry.startedAt)} - {entry.targetUrl} - local scope{" "}
+              {entry.localScopeEnabled ? "on" : "off"}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="form-actions report-actions">
+        <button type="button" className="button button-primary" onClick={() => handleExport("pdf")}>
+          Export PDF
+        </button>
+        <button type="button" className="button button-secondary" onClick={() => handleExport("html")}>
+          Export HTML
+        </button>
+        <button type="button" className="button button-secondary" onClick={() => handleExport("json")}>
+          Export JSON
+        </button>
+        <button type="button" className="button button-secondary" onClick={() => handleExport("csv")}>
+          Export CSV
+        </button>
+      </div>
+
+      <p className="panel-note">
+        Decision rows come from the session evidence. This build records the scope values only.
+      </p>
+
+      <iframe
+        className="report-preview"
+        title="Report preview"
+        sandbox=""
+        srcDoc={html}
+      />
+
+      <section className="report-compare" aria-labelledby="compare-title">
+        <h2 id="compare-title">Scope comparison</h2>
+        <div className="compare-selects">
+          <div className="field">
+            <label htmlFor="compare-before">Earlier session</label>
+            <select
+              id="compare-before"
+              value={beforeId ?? ""}
+              onChange={(event) => setBeforeId(event.target.value === "" ? null : event.target.value)}
+            >
+              <option value="">No session</option>
+              {newestFirst.map((entry) => (
+                <option key={entry.sessionId} value={entry.sessionId}>
+                  {formatTime(entry.startedAt)} - {entry.targetUrl}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="compare-after">Later session</label>
+            <select
+              id="compare-after"
+              value={afterId ?? ""}
+              onChange={(event) => setAfterId(event.target.value === "" ? null : event.target.value)}
+            >
+              <option value="">No session</option>
+              {newestFirst.map((entry) => (
+                <option key={entry.sessionId} value={entry.sessionId}>
+                  {formatTime(entry.startedAt)} - {entry.targetUrl}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {comparison === null ? (
+          <p className="empty-state">Select two sessions to compare.</p>
+        ) : (
+          <>
+            <p className={comparison.switchChanged ? "compare-change" : "panel-note"}>{comparison.message}</p>
+            <div className="table-wrap">
+              <table>
+                <caption className="visually-hidden">Scope values of the two sessions</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Value</th>
+                    <th scope="col">Earlier</th>
+                    <th scope="col">Later</th>
+                    <th scope="col">Changed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparison.rows.map((row) => (
+                    <tr key={row.field}>
+                      <th scope="row">{row.label}</th>
+                      <td>{row.before}</td>
+                      <td>{row.after}</td>
+                      <td>{row.changed ? "Yes" : "No"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+    </section>
+  );
+}
