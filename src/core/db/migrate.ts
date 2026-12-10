@@ -21,7 +21,7 @@ export interface Migration {
   sql: string;
 }
 
-const FILES: readonly string[] = ["0001_initial.sql", "0002_local_scope.sql"];
+const FILES: readonly string[] = ["0001_initial.sql", "0002_local_scope.sql", "0003_recon_artifacts.sql"];
 
 export const MIGRATIONS: readonly Migration[] = FILES.map((file, index) => ({
   version: index + 1,

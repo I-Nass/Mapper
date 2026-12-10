@@ -1,8 +1,8 @@
 {
   "name": "mapper",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Mapper - web reconnaissance and application reconstruction platform. Phase 4: local scope interface.",
+  "description": "Mapper - web reconnaissance and application reconstruction platform. Phase 2: discovery engine.",
   "type": "module",
   "main": "electron/main.mjs",
   "engines": {

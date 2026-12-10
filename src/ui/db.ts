@@ -2,10 +2,12 @@ import { PGlite } from "@electric-sql/pglite";
 import type { Database } from "../core/db/migrate.ts";
 import sql0001 from "../core/db/migrations/0001_initial.sql?raw";
 import sql0002 from "../core/db/migrations/0002_local_scope.sql?raw";
+import sql0003 from "../core/db/migrations/0003_recon_artifacts.sql?raw";
 
 const MIGRATIONS: readonly { version: number; name: string; sql: string }[] = [
   { version: 1, name: "0001_initial", sql: sql0001 },
   { version: 2, name: "0002_local_scope", sql: sql0002 },
+  { version: 3, name: "0003_recon_artifacts", sql: sql0003 },
 ];
 
 let databasePromise: Promise<Database> | null = null;

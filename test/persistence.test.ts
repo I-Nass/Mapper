@@ -51,19 +51,32 @@ async function seed(db: Database) {
 test("migrations apply in order and are safe to run again", async () => {
   const opened = await openDatabase();
 
-  assert.equal(opened.schemaVersion, 2);
-  assert.deepEqual(opened.migrationsApplied, [1, 2]);
+  assert.equal(opened.schemaVersion, 3);
+  assert.deepEqual(opened.migrationsApplied, [1, 2, 3]);
 
   const again = await runMigrations(opened.db);
   assert.deepEqual(again, [], "a second run applies nothing");
-  assert.equal(await schemaVersion(opened.db), 2);
+  assert.equal(await schemaVersion(opened.db), 3);
 
   const tables = await opened.db.query<{ table_name: string }>(
     `select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
   );
   const names = tables.rows.map((row) => row.table_name);
 
-  for (const name of ["project", "target", "recon_session", "scope_decision", "recon_snapshot", "schema_migration"]) {
+  for (const name of [
+    "project",
+    "target",
+    "recon_session",
+    "scope_decision",
+    "recon_snapshot",
+    "route",
+    "resource",
+    "component",
+    "resource_relationship",
+    "finding",
+    "recon_evidence",
+    "schema_migration",
+  ]) {
     assert.ok(names.includes(name), name);
   }
 

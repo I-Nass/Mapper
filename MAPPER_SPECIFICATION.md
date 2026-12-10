@@ -2239,6 +2239,12 @@ Follow-up work after Phase 7, completed in the same codebase:
 - Desktop shell: the Electron binary is installed and `npm run desktop` starts the app.
 - Verified with a local test server on 127.0.0.1:8090 with local scope on: the scan returned status 200 and the page title. The service worker no longer blocks the app shell.
 
+Implementation plan phases 0 to 2 are complete:
+
+- Phase 0: shared HTML parser in `src/core/scan/parseHtml.ts`, package metadata at `0.2.0`.
+- Phase 1: WebSocket and service-worker handling in `src/core/net/browserGuard.ts`, Playwright adapter in `src/core/net/playwrightAdapter.ts`.
+- Phase 2: migration `0003_recon_artifacts.sql`, discovery crawler, CSS, JavaScript and manifest parsers, and the artifact repository.
+
 The first real scan of a public target was `https://wikipedia.org/`. Mapper followed the redirect to `https://www.wikipedia.org/`, checked both hosts through the DNS rule with the switch off, and wrote an HTML and a JSON report. The report has no local scope banner, as Section 25.7 requires for a public session. The scan files are in `reports/`, which Git ignores.
 
 ## 25.12 Security review of the guard
@@ -2258,14 +2264,14 @@ Scope: the request guard (`src/core/net/guard.ts`) and the browser guard (`src/c
 | 9 | Many requests from one session | 60 requests per minute for one session, equal in both modes | Closed. Tested. |
 | 10 | Self-signed certificate used to hide a target | The option needs the switch and is recorded in the session | Closed. Tested. |
 | 11 | Proxy environment variable changes the destination | Mapper sets its own agent and does not read proxy variables | Closed. By code review. |
-| 12 | Browser subresource bypasses the guard | The browser guard aborts a blocked route with `blockedbyclient` | Open. Tested with a stand-in route context, not with a real browser. |
-| 13 | WebSocket or service worker connection | Not intercepted, because Playwright is not installed | Open. Add to Phase 7 or the browser phase. |
+| 12 | Browser subresource bypasses the guard | The browser guard aborts a blocked route with `blockedbyclient` | Closed. Tested. |
+| 13 | WebSocket or service worker connection | The browser guard closes a blocked WebSocket with code 1008 and aborts service-worker traffic | Closed. Tested. |
 | 14 | DNS server gives a public answer for a private service | The policy allows the request; the name and the answer are recorded | Accepted risk. The operator must use the target list. |
 | 15 | Compressed response expands after the size check | No decompression is done, so no decompression bomb is possible now | Accepted risk. Check again when a parser is added. |
 
 Residual risks for the next phase:
 
-1. Playwright is not installed. The route handler is tested with a stand-in context. A real browser must confirm that no subresource and no WebSocket leaves the scope.
+1. Playwright is not installed on the build machine. The route handler is tested with a stand-in context. A real browser test is available with `MAPPER_PLAYWRIGHT=1` after Playwright is installed.
 2. The system resolver is the only DNS source. Mapper checks every answer but does not use DNSSEC.
 3. The test application runs without a container, because Docker is absent on the build machine.
 

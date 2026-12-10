@@ -8,7 +8,8 @@
  * in src/core/net in a later phase, over IPC.
  */
 
-import { app, BrowserWindow, shell } from "electron";
+import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,6 +28,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: join(here, "preload.mjs"),
     },
   });
 
@@ -42,6 +44,35 @@ function createWindow() {
     void window.loadFile(join(here, "..", "dist", "index.html"));
   }
 }
+
+ipcMain.handle("mapper:scan", async (_event, payload) => {
+  const script = join(here, "..", "src", "core", "scan", "scanCli.ts");
+  return await new Promise((resolve, reject) => {
+    const child = spawn("node", ["--experimental-strip-types", script, JSON.stringify(payload ?? {})], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        reject(new Error(stderr.trim() || `Scan process exited with code ${code}.`));
+        return;
+      }
+      try {
+        resolve(JSON.parse(stdout));
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  });
+});
 
 app.whenReady().then(() => {
   createWindow();

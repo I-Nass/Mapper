@@ -40,6 +40,8 @@ export async function openDatabase(options: OpenDatabaseOptions = {}): Promise<O
 
 export { runMigrations, schemaVersion, MIGRATIONS, type Database, type Migration } from "./migrate.ts";
 
+export { saveArtifacts, type SavedArtifacts } from "./artifactRepository.ts";
+
 export {
   createProject,
   createSnapshot,

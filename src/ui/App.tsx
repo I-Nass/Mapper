@@ -6,7 +6,7 @@ import { TargetForm } from "./components/TargetForm.tsx";
 import { TopNav, type TabId } from "./components/TopNav.tsx";
 import { markFirstRunSeen, shouldShowFirstRunNote } from "./firstRun.ts";
 import { Help } from "./views/Help.tsx";
-import { scanPage } from "./scanBrowser.ts";
+import { runScan } from "./scanBrowser.ts";
 import { persistScan } from "./data.ts";
 import { setBrowserScope } from "./guardedFetch.ts";
 import { Reports } from "./views/Reports.tsx";
@@ -42,7 +42,7 @@ export function App() {
     setTab("structure");
 
     void (async () => {
-      const result = await scanPage(next.targetUrl, {
+      const result = await runScan(next.targetUrl, {
         localScope: next.localScopeEnabled,
         localScopeReason: next.localScopeReason,
       });
