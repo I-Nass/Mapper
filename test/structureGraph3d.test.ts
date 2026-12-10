@@ -5,9 +5,9 @@ import type { GraphNode } from "../src/core/structure/hierarchy.ts";
 import { layout3d } from "../src/core/structure/graph3d.ts";
 
 const nodes: GraphNode[] = [
-  { id: "/", path: "/", label: "/", depth: 0, observed: true, confidence: "observed", kind: "view" },
-  { id: "/a", path: "/a", label: "a", depth: 1, observed: true, confidence: "observed", kind: "view" },
-  { id: "/a/b", path: "/a/b", label: "b", depth: 2, observed: false, confidence: "inferred", kind: "view" },
+  { id: "/", path: "/", label: "/", depth: 0, observed: true, confidence: "observed", source: "html-link", kind: "view" },
+  { id: "/a", path: "/a", label: "a", depth: 1, observed: true, confidence: "observed", source: "html-link", kind: "view" },
+  { id: "/a/b", path: "/a/b", label: "b", depth: 2, observed: false, confidence: "inferred", source: "js-route", kind: "view" },
 ];
 
 test("layout3d places each depth on its own layer", () => {

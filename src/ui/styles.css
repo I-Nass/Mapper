@@ -676,6 +676,7 @@ th {
 }
 
 .confidence-observed { border-color: #39856b; color: #2e6b55; }
+.confidence-reconstructed { border-color: #3f7f9c; color: #2b5b73; }
 .confidence-inferred { border-color: #b9853d; color: #7a4a12; }
 .confidence-partial { border-color: #477daf; color: #2d5c85; }
 .confidence-unavailable { border-color: #b85b5b; color: #7f3535; }
@@ -702,26 +703,194 @@ th {
 .source-manifest { border-color: #477daf; color: #2d5c85; }
 .source-browser { border-color: #7a6bb0; color: #4f4585; }
 
+.structure-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.structure-head h1 {
+  margin-bottom: 0;
+}
+
+.structure-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
 .structure-filter {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  margin-bottom: 1rem;
   font-size: 0.85rem;
 }
 
-.structure-graph {
-  width: 100%;
-  min-width: 520px;
-  height: auto;
-  background: #fff;
+.structure-depth {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.structure-depth input {
+  width: 150px;
+  accent-color: var(--blue);
+}
+
+.structure-search {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem;
   border: 1px solid var(--line);
   border-radius: 8px;
+  background: var(--bg);
+}
+
+.structure-search-text input {
+  width: 100%;
+  max-width: 360px;
+  font: inherit;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.structure-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.structure-match-note {
+  margin: 0;
+}
+
+.chip {
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink-soft);
+  cursor: pointer;
+  text-transform: capitalize;
+}
+
+.chip:hover {
+  background: var(--blue-soft);
+}
+
+.chip-on {
+  border-width: 2px;
+  font-weight: 600;
+  background: var(--blue-soft);
+}
+
+.structure-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  align-items: center;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 3px;
+  background: currentColor;
+}
+
+.graph-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.graph-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.button-compact {
+  padding: 0.25rem 0.55rem;
+  line-height: 1.1;
+  min-width: 2rem;
+}
+
+.graph-zoom-slider {
+  width: 180px;
+  max-width: 40vw;
+  accent-color: var(--blue);
+}
+
+.graph-zoom-readout {
+  min-width: 3.2rem;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.graph-summary {
+  margin-left: auto;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.graph-help {
+  margin: 0;
+}
+
+.graph-viewport {
+  position: relative;
+  width: 100%;
+  height: 60vh;
+  min-height: 320px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.graph-viewport:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.graph-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.structure-graph {
+  display: block;
 }
 
 .structure-edge {
   stroke: #b7c4d2;
   stroke-width: 2;
+}
+
+.structure-node {
+  cursor: pointer;
 }
 
 .structure-node rect {
@@ -737,22 +906,40 @@ th {
   pointer-events: none;
 }
 
+.structure-node.kind-view rect { stroke: #477daf; }
+.structure-node.kind-query rect { stroke: #7a6bb0; }
+.structure-node.kind-asset rect { stroke: #b9853d; }
+.structure-node.kind-other rect { stroke: #9aa4ae; }
+
+.structure-node-inferred rect {
+  stroke-dasharray: 5 4;
+}
+
 .structure-node-selected rect {
   fill: #eaf2f9;
   stroke-width: 3;
 }
 
-.structure-3d {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-  overflow: auto;
+.graph-dim {
+  opacity: 0.18;
+}
+
+.graph-viewport-3d {
+  perspective: 900px;
+}
+
+.structure-3d-camera {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  transform-style: preserve-3d;
 }
 
 .structure-3d-stage {
   position: relative;
-  min-height: 360px;
-  perspective: 900px;
+  width: 100%;
+  height: 100%;
   transform-style: preserve-3d;
 }
 
@@ -760,17 +947,42 @@ th {
   position: absolute;
   left: 0;
   top: 0;
-  border: 1px solid #477daf;
-  background: #fff;
-  border-radius: 8px;
   padding: 0.3rem 0.55rem;
+  border: 1px solid #477daf;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 0.8rem;
   transform-origin: center;
   cursor: pointer;
 }
 
+.structure-3d-node.kind-view { border-color: #477daf; }
+.structure-3d-node.kind-query { border-color: #7a6bb0; }
+.structure-3d-node.kind-asset { border-color: #b9853d; }
+.structure-3d-node.kind-other { border-color: #9aa4ae; }
+
 .structure-3d-node-selected {
   background: #eaf2f9;
   border-width: 3px;
+}
+
+.panel-focus {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: auto;
+}
+
+/* In focus mode the canvas takes the window; chrome above it can scroll. */
+.panel-focus .graph-viewport {
+  height: calc(100vh - 340px);
+  min-height: 320px;
 }
 
 .reconstruction-preview {

@@ -17,13 +17,16 @@ export type Confidence = RouteConfidence;
  */
 export type RouteKind = "view" | "query" | "asset" | "other";
 
+/** How a route was discovered. A bare path prefix has no source of its own. */
+export type RouteSource = "html-link" | "js-route" | "manifest" | "browser";
+
 export interface RouteNode {
   path: string;
   segment: string;
   depth: number;
   observed: boolean;
   confidence: Confidence;
-  source: "html-link" | "js-route" | "manifest" | "browser";
+  source: RouteSource;
   kind: RouteKind;
   /** True once a discovered route has merged here. False for a bare path prefix. */
   matched: boolean;
@@ -37,6 +40,7 @@ export interface GraphNode {
   depth: number;
   observed: boolean;
   confidence: Confidence;
+  source: RouteSource;
   kind: RouteKind;
 }
 
@@ -173,6 +177,7 @@ export function toGraph(tree: RouteNode): { nodes: GraphNode[]; edges: GraphEdge
       depth: node.depth,
       observed: node.observed,
       confidence: node.confidence,
+      source: node.source,
       kind: node.kind,
     });
     for (const child of node.children) {

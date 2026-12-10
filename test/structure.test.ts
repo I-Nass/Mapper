@@ -82,6 +82,27 @@ test("layoutLayers gives one row for each depth", () => {
   );
 });
 
+test("a crowded layer widens the layout so nodes never overlap", () => {
+  const many = Array.from({ length: 60 }, (_, index) => `/page-${index}`);
+  const graph = toGraph(buildRouteTree(many.map((path) => route(path))));
+  const positions = layoutLayers(graph.nodes, graph.edges, {
+    width: 720,
+    layerHeight: 100,
+    padding: 50,
+    nodeWidth: 92,
+    nodeGap: 20,
+  });
+  const layer = positions
+    .filter((position) => position.depth === 1)
+    .map((position) => position.x)
+    .sort((left, right) => left - right);
+
+  assert.equal(layer.length, 60);
+  for (let index = 1; index < layer.length; index += 1) {
+    assert.ok(layer[index] - layer[index - 1] >= 92);
+  }
+});
+
 test("flattenTree returns every node once in depth-first order", () => {
   const tree = buildRouteTree([route("/"), route("/b"), route("/a"), route("/a/child")]);
   assert.deepEqual(
