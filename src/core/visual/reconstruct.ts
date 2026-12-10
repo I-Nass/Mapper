@@ -22,6 +22,8 @@ export interface ReconstructionEvidence {
   forms?: number;
   resources?: Array<{ url: string; kind: string }>;
   observed?: boolean;
+  /** The page URL. Relative media and link URLs are resolved against it. */
+  base?: string;
 }
 
 export interface Reconstruction {
@@ -49,16 +51,74 @@ function assetRole(kind: string, url: string): ReconstructionAsset["role"] {
   return "image";
 }
 
-function sanitiseHtml(html: string, allowedAssets: ReadonlySet<string>): string {
+function resolveMaybe(value: string, base: string): string {
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed.startsWith("#") || /^(data:|blob:|javascript:)/i.test(trimmed)) {
+    return value;
+  }
+  try {
+    return new URL(trimmed, base).toString();
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * The frame has no <base> (the policy forbids one) and its own origin is opaque,
+ * so a relative src would resolve against the frame, not the site. Every URL is
+ * made absolute against the page the evidence came from.
+ */
+function absolutiseUrls(html: string, base: string): string {
+  let out = html.replace(
+    /\b(src|href|poster|data-src)\s*=\s*("([^"]*)"|'([^']*)')/gi,
+    (match, _name: string, _quoted: string, doubleQuoted: string | undefined, singleQuoted: string | undefined) => {
+      const value = doubleQuoted ?? singleQuoted ?? "";
+      const resolved = resolveMaybe(value, base);
+      return resolved === value ? match : match.replace(value, resolved);
+    },
+  );
+  out = out.replace(
+    /\bsrcset\s*=\s*("([^"]*)"|'([^']*)')/gi,
+    (match, _quoted: string, doubleQuoted: string | undefined, singleQuoted: string | undefined) => {
+      const value = doubleQuoted ?? singleQuoted ?? "";
+      const rewritten = value
+        .split(",")
+        .map((entry) => {
+          const parts = entry.trim().split(/\s+/);
+          if (parts[0] === undefined || parts[0] === "") {
+            return entry;
+          }
+          parts[0] = resolveMaybe(parts[0], base);
+          return parts.join(" ");
+        })
+        .join(", ");
+      return match.replace(value, rewritten);
+    },
+  );
+  return out;
+}
+
+function sanitiseHtml(html: string, base: string, allowed: ReadonlySet<string>): string {
   let value = html;
   value = value.replace(/<script\b[\s\S]*?<\/script>/gi, "");
   value = value.replace(/<(style|link|iframe|object|embed|meta)\b[\s\S]*?<\/\1>/gi, "");
   value = value.replace(/<(script|style|link|iframe|object|embed|meta)\b[^>]*\/?>/gi, "");
   value = value.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
   value = value.replace(/(href|src)\s*=\s*("|')\s*javascript:[^"']*\2/gi, '$1="#"');
-  value = value.replace(/(<img\b[^>]*\bsrc\s*=\s*["'])([^"']+)(["'])/gi, (match, before, url, after) =>
-    allowedAssets.has(url) ? match : `${before}${after}`,
-  );
+  if (base.trim() !== "") {
+    value = absolutiseUrls(value, base);
+  }
+  // Only load an image Mapper captured as a resource of this route. A foreign
+  // reference the page carries stays out, so the preview cannot be used to
+  // contact a host outside the evidence.
+  value = value.replace(/<img\b[^>]*>/gi, (tag) => {
+    const src = /\bsrc\s*=\s*("([^"]*)"|'([^']*)')/i.exec(tag);
+    const url = src === null ? "" : (src[2] ?? src[3] ?? "");
+    if (url === "") {
+      return tag;
+    }
+    return allowed.has(url) ? tag : "";
+  });
 
   const body = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(value);
   return body === null ? value : body[1];
@@ -80,6 +140,7 @@ export function reconstructRoute(
       assets.push({ url: resource.url, role: assetRole(resource.kind, resource.url) });
     }
   }
+  const allowed = new Set((evidence.resources ?? []).map((resource) => resource.url));
 
   const missing: string[] = [];
   if ((evidence.html ?? "").trim() === "" && (evidence.text ?? []).length === 0) {
@@ -113,11 +174,10 @@ export function reconstructRoute(
     classification = "unavailable";
   }
 
-  const allowedAssets = new Set(assets.map((asset) => asset.url));
   const body =
     (evidence.html ?? "").trim() === ""
       ? (evidence.text ?? []).map((line) => `<p>${escapeHtml(line)}</p>`).join("")
-      : sanitiseHtml(evidence.html as string, allowedAssets);
+      : sanitiseHtml(evidence.html as string, evidence.base ?? "", allowed);
 
   const title = evidence.title ? `<h1>${escapeHtml(evidence.title)}</h1>` : placeholder("Page title");
   const nav = (evidence.links ?? []).length > 0

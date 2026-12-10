@@ -1,0 +1,141 @@
+import { useMemo } from "react";
+
+import { associateCss, buildModel } from "../../core/visual/index.ts";
+import type { CrawlResult } from "../../core/discovery/crawler.ts";
+import type { ScanResult } from "../scanBrowser.ts";
+import type { SessionView } from "../session.ts";
+
+interface DesignProps {
+  session: SessionView | null;
+  result: ScanResult | null;
+  crawl?: CrawlResult | null;
+}
+
+function inlineStyles(html: string): string[] {
+  const parts: string[] = [];
+  for (const match of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    parts.push(match[1]);
+  }
+  return parts;
+}
+
+/** Every stylesheet Mapper has text for: inline first, then fetched files. */
+function collectCss(result: ScanResult | null, crawl: CrawlResult | null): string {
+  const parts: string[] = [];
+  if (result !== null) {
+    parts.push(...inlineStyles(result.html));
+  }
+  const bodies = crawl?.bodies ?? {};
+  for (const resource of crawl?.resources ?? []) {
+    if (resource.kind === "css" && typeof bodies[resource.url] === "string") {
+      parts.push(bodies[resource.url] as string);
+    }
+  }
+  return parts.filter((part) => part.trim() !== "").join("\n");
+}
+
+export function Design({ session, result, crawl = null }: DesignProps) {
+  const css = useMemo(() => collectCss(result, crawl), [result, crawl]);
+
+  const model = useMemo(
+    () =>
+      buildModel({
+        title: result?.title ?? null,
+        html: result?.html ?? "",
+        css,
+        links: result?.links.length ?? 0,
+        forms: result?.forms.length ?? 0,
+        assets: result?.resources.filter((resource) => resource.kind === "image").length ?? 0,
+      }),
+    [result, css],
+  );
+
+  const associations = useMemo(() => {
+    if (crawl === null) {
+      return [];
+    }
+    const names = [...new Set(crawl.components.map((component) => component.name))].slice(0, 60);
+    return associateCss(names, css);
+  }, [crawl, css]);
+
+  const hasData = result !== null || crawl !== null;
+  const colorEntries = Object.entries(model.colors);
+
+  if (session === null) {
+    return (
+      <section className="panel" aria-labelledby="design-title">
+        <h1 id="design-title">Design System</h1>
+        <p className="panel-note">Start a session to read the layout and style evidence.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="panel" aria-labelledby="design-title">
+      <h1 id="design-title">Design System</h1>
+      <p className="panel-note">
+        Built from the HTML and stylesheets Mapper fetched. Every entry is evidence, not a claim about the live page.
+      </p>
+
+      {!hasData ? (
+        <p className="empty-state">No scan data yet. Start a scan on the New scan tab.</p>
+      ) : (
+        <>
+          <section aria-labelledby="design-layout-title">
+            <h2 id="design-layout-title">Layout regions</h2>
+            {model.sections.length === 0 ? (
+              <p className="empty-state">No layout region had evidence.</p>
+            ) : (
+              <ul className="result-list">
+                {model.sections.map((section) => (
+                  <li key={`${section.role}-${section.label}`}>
+                    <strong>{section.role}</strong>: {section.label}
+                    <p className="panel-note">Evidence: {section.evidence.join(", ")}.</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section aria-labelledby="design-tokens-title">
+            <h2 id="design-tokens-title">Tokens</h2>
+            {colorEntries.length === 0 ? (
+              <p className="empty-state">No colour token was found in the stylesheets.</p>
+            ) : (
+              <ul className="result-list">
+                {colorEntries.map(([name, value]) => (
+                  <li key={name}>
+                    <strong>{name}</strong>: {value}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {model.breakpoints.length > 0 ? (
+              <p className="panel-note">Breakpoints: {model.breakpoints.join(", ")}.</p>
+            ) : (
+              <p className="panel-note">No breakpoint was found.</p>
+            )}
+          </section>
+
+          <section aria-labelledby="design-assoc-title">
+            <h2 id="design-assoc-title">Components and rules</h2>
+            {associations.length === 0 ? (
+              <p className="empty-state">No component-to-rule link had evidence.</p>
+            ) : (
+              <ul className="result-list">
+                {associations.slice(0, 40).map((entry) => (
+                  <li key={entry.component}>
+                    <strong>{entry.component}</strong>
+                    <p className="panel-note">
+                      {entry.selectors.length > 0 ? `Selectors: ${entry.selectors.join(", ")}.` : "No direct rule matched."}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
+    </section>
+  );
+}

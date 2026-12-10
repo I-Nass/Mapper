@@ -1,0 +1,447 @@
+/**
+ * Crawl wiring (Phase 2).
+ *
+ * The desktop app crawls in Node through the Electron shell (crawlCli.ts),
+ * where the guard, the DNS check and the request limit live. The browser build
+ * has no guard and no Node crypto, so crawlInBrowser repeats the crawl with a
+ * plain fetch and a scope check on every URL. It is best effort, because a
+ * browser cannot read a response that the site does not allow.
+ */
+
+import { analyseExposure } from "../core/exposure/detect.ts";
+import { parseCss } from "../core/discovery/parseCss.ts";
+import { parseJs } from "../core/discovery/parseJs.ts";
+import { parseManifest } from "../core/discovery/parseManifest.ts";
+import {
+  classifyRendering,
+  summariseRendering,
+  type RenderingClassification,
+} from "../core/rendering/classify.ts";
+import { parseHtml } from "../core/scan/parseHtml.ts";
+import { evaluateTarget } from "../core/scope/policy.ts";
+import type {
+  CrawlResult,
+  DiscoveredComponent,
+  DiscoveredRelationship,
+  DiscoveredResource,
+  DiscoveredRoute,
+} from "../core/discovery/crawler.ts";
+import type { ScanAuth } from "./scanBrowser.ts";
+
+export interface CrawlRunOptions {
+  localScope: boolean;
+  localScopeReason?: string | null;
+  maxDepth?: number;
+  maxPages?: number;
+  sameOriginOnly?: boolean;
+  auth?: ScanAuth;
+  /** Ask the desktop shell to render the start route with a headless browser when installed. */
+  dynamic?: boolean;
+  /** Test hook. Default is the global fetch. */
+  fetchImpl?: typeof fetch;
+}
+
+function normalizeUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return null;
+    }
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function pathOf(raw: string): string {
+  try {
+    return new URL(raw).pathname || "/";
+  } catch {
+    return raw;
+  }
+}
+
+function safeResolve(value: string, base: string): string | null {
+  try {
+    return new URL(value, base).toString();
+  } catch {
+    return null;
+  }
+}
+
+function resourceKind(kind: "image" | "script" | "style"): DiscoveredResource["kind"] {
+  if (kind === "script") return "js";
+  if (kind === "style") return "css";
+  return "image";
+}
+
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+const MAX_BODY_CHARS = 512 * 1024;
+const MAX_TOTAL_BODY_CHARS = 8 * 1024 * 1024;
+
+/** Capped copy of the fetched bodies, safe to hand to the preview. */
+function cappedBodies(bodies: ReadonlyMap<string, string>): Record<string, string> {
+  const result: Record<string, string> = {};
+  let total = 0;
+  for (const [url, body] of bodies) {
+    if (total >= MAX_TOTAL_BODY_CHARS) {
+      break;
+    }
+    const capped = body.length > MAX_BODY_CHARS ? body.slice(0, MAX_BODY_CHARS) : body;
+    result[url] = capped;
+    total += capped.length;
+  }
+  return result;
+}
+
+function emptyResult(message: string): CrawlResult {
+  return {
+    pages: [],
+    routes: [],
+    resources: [],
+    components: [],
+    relationships: [],
+    findings: [],
+    checks: [],
+    blocked: [],
+    errors: [{ url: "", message }],
+  };
+}
+
+interface FetchTextResult {
+  url: string;
+  status: number;
+  body: string;
+  contentType: string | null;
+}
+
+export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions): Promise<CrawlResult> {
+  const request = options.fetchImpl ?? fetch;
+  const start = normalizeUrl(startUrl);
+  if (start === null) {
+    return emptyResult("Mapper supports only http and https targets.");
+  }
+
+  const maxDepth = options.maxDepth ?? 2;
+  const maxPages = options.maxPages ?? 40;
+  const sameOriginOnly = options.sameOriginOnly !== false;
+  const startOrigin = new URL(start).origin;
+  const extraHeaders = options.auth?.headers;
+  const cookieHeader =
+    options.auth?.cookies === undefined || options.auth.cookies.length === 0
+      ? undefined
+      : options.auth.cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ");
+
+  const checks: CrawlResult["checks"] = [];
+  const errors: Array<{ url: string; message: string }> = [];
+  const routes = new Map<string, DiscoveredRoute>();
+  const resources = new Map<string, DiscoveredResource>();
+  const components = new Map<string, DiscoveredComponent>();
+  const relationships: DiscoveredRelationship[] = [];
+  const bodies = new Map<string, string>();
+  const headers: Record<string, string> = {};
+  const pages: CrawlResult["pages"] = [];
+  const renderingRoutes = new Map<string, RenderingClassification>();
+  let resourceFetches = 0;
+
+  const addRoute = (route: DiscoveredRoute): void => {
+    const key = `${route.path}|${route.source}`;
+    if (!routes.has(key)) {
+      routes.set(key, route);
+    }
+  };
+
+  const addResource = (resource: DiscoveredResource): void => {
+    if (!resources.has(resource.url)) {
+      resources.set(resource.url, resource);
+    }
+  };
+
+  const addComponent = (component: DiscoveredComponent): void => {
+    const key = `${component.origin}:${component.name}`;
+    if (!components.has(key)) {
+      components.set(key, component);
+    }
+  };
+
+  const addRelationship = (relationship: DiscoveredRelationship): void => {
+    const exists = relationships.some(
+      (entry) =>
+        entry.fromRef === relationship.fromRef &&
+        entry.toRef === relationship.toRef &&
+        entry.kind === relationship.kind,
+    );
+    if (!exists) {
+      relationships.push(relationship);
+    }
+  };
+
+  const allowed = (url: string): boolean => {
+    const decision = evaluateTarget(url, {
+      localScope: options.localScope === true,
+      localScopeReason: options.localScopeReason ?? null,
+    });
+    checks.push({
+      allowed: decision.allowed,
+      reason: decision.reason,
+      message: decision.message,
+      addressClass: decision.addressClass,
+      addresses: [],
+      dnsValidationRequired: decision.dnsValidationRequired,
+      record: decision.record,
+    });
+    return decision.allowed;
+  };
+
+  const fetchText = async (url: string): Promise<FetchTextResult | null> => {
+    try {
+      const requestHeaders: Record<string, string> = { ...extraHeaders };
+      if (cookieHeader !== undefined) {
+        requestHeaders["cookie"] = cookieHeader;
+      }
+      const response = await request(url, { redirect: "follow", headers: requestHeaders });
+      const body = await response.text();
+      const contentType = response.headers.get("content-type");
+      return { url: response.url || url, status: response.status, body, contentType };
+    } catch (error) {
+      errors.push({ url, message: error instanceof Error ? error.message : String(error) });
+      return null;
+    }
+  };
+
+  const fetchResource = async (resource: DiscoveredResource, pagePath: string, pageDepth: number): Promise<void> => {
+    if (resourceFetches >= 25 || !allowed(resource.url)) {
+      return;
+    }
+    resourceFetches += 1;
+    const result = await fetchText(resource.url);
+    if (result === null) {
+      return;
+    }
+    bodies.set(resource.url, result.body);
+    resources.set(resource.url, {
+      ...resource,
+      contentType: result.contentType,
+      bytes: byteLength(result.body),
+      sha256: null,
+    });
+    addRelationship({
+      fromRef: pagePath,
+      toRef: resource.url,
+      kind: "route->resource",
+      evidence: "HTML reference",
+    });
+
+    if (resource.kind === "css") {
+      const parsed = parseCss(result.body);
+      for (const className of parsed.classes) {
+        addComponent({ name: className, origin: "css-class", sourceResourceUrl: resource.url, confidence: "inferred" });
+        addRelationship({
+          fromRef: `css-class:${className}`,
+          toRef: resource.url,
+          kind: "component->resource",
+          evidence: "CSS class selector",
+        });
+      }
+      for (const media of parsed.mediaQueries) {
+        addRelationship({ fromRef: resource.url, toRef: media, kind: "media-query", evidence: "CSS rule" });
+      }
+    }
+
+    if (resource.kind === "js") {
+      const parsed = parseJs(result.body);
+      for (const identifier of parsed.identifiers) {
+        addComponent({
+          name: identifier,
+          origin: "js-identifier",
+          sourceResourceUrl: resource.url,
+          confidence: "inferred",
+        });
+        addRelationship({
+          fromRef: `js-identifier:${identifier}`,
+          toRef: resource.url,
+          kind: "component->resource",
+          evidence: "JavaScript declaration",
+        });
+      }
+      for (const routePath of parsed.routeLikeStrings) {
+        addRoute({
+          path: routePath,
+          depth: pageDepth + 1,
+          parentPath: pagePath,
+          observed: false,
+          source: "js-route",
+          confidence: "inferred",
+        });
+      }
+      if (parsed.sourceMappingUrl !== null) {
+        const absolute = safeResolve(parsed.sourceMappingUrl, resource.url);
+        if (absolute !== null) {
+          addResource({ url: absolute, kind: "sourcemap", contentType: null, bytes: null, sha256: null });
+        }
+      }
+    }
+
+    if (resource.kind === "manifest") {
+      const parsed = parseManifest(result.body);
+      for (const icon of parsed.icons) {
+        const absolute = safeResolve(icon, resource.url);
+        if (absolute !== null) {
+          addResource({ url: absolute, kind: "image", contentType: null, bytes: null, sha256: null });
+        }
+      }
+    }
+  };
+
+  const queue: Array<{ url: string; depth: number; parentPath: string | null }> = [
+    { url: start, depth: 0, parentPath: null },
+  ];
+  const queued = new Set<string>([start]);
+  const fetchedPages = new Set<string>();
+
+  while (queue.length > 0 && pages.length < maxPages) {
+    const entry = queue.shift();
+    if (entry === undefined) {
+      break;
+    }
+    if (fetchedPages.has(entry.url)) {
+      continue;
+    }
+    fetchedPages.add(entry.url);
+
+    if (!allowed(entry.url)) {
+      errors.push({ url: entry.url, message: "Blocked by the scope policy." });
+      continue;
+    }
+
+    const result = await fetchText(entry.url);
+    if (result === null) {
+      continue;
+    }
+
+    bodies.set(result.url, result.body);
+    const parsedPage = parseHtml(result.body, result.url);
+    pages.push({ url: result.url, status: result.status, title: parsedPage.title, depth: entry.depth });
+
+    const pagePath = pathOf(result.url);
+    renderingRoutes.set(pagePath, classifyRendering({ html: result.body, url: result.url }));
+    addRoute({
+      path: pagePath,
+      depth: entry.depth,
+      parentPath: entry.parentPath,
+      observed: true,
+      source: "html-link",
+      confidence: "observed",
+    });
+    addResource({
+      url: result.url,
+      kind: "html",
+      contentType: result.contentType,
+      bytes: byteLength(result.body),
+      sha256: null,
+    });
+
+    for (const link of parsedPage.links) {
+      const normalized = normalizeUrl(link.href);
+      if (normalized === null) {
+        continue;
+      }
+      addRoute({
+        path: pathOf(normalized),
+        depth: entry.depth + 1,
+        parentPath: pagePath,
+        observed: true,
+        source: "html-link",
+        confidence: "observed",
+      });
+      if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
+        continue;
+      }
+      if (entry.depth + 1 <= maxDepth && !queued.has(normalized)) {
+        queued.add(normalized);
+        queue.push({ url: normalized, depth: entry.depth + 1, parentPath: pagePath });
+      }
+    }
+
+    for (const resource of parsedPage.resources) {
+      const discovered: DiscoveredResource = {
+        url: resource.url,
+        kind: resourceKind(resource.kind),
+        contentType: null,
+        bytes: null,
+        sha256: null,
+      };
+      addResource(discovered);
+      addRelationship({
+        fromRef: pagePath,
+        toRef: resource.url,
+        kind: "route->resource",
+        evidence: "HTML reference",
+      });
+      if (resource.kind === "script" || resource.kind === "style") {
+        await fetchResource(discovered, pagePath, entry.depth);
+      }
+    }
+
+    const manifest = parseManifest(result.body);
+    if (manifest.manifestUrl !== null) {
+      const absolute = safeResolve(manifest.manifestUrl, result.url);
+      if (absolute !== null) {
+        const manifestResource: DiscoveredResource = {
+          url: absolute,
+          kind: "manifest",
+          contentType: null,
+          bytes: null,
+          sha256: null,
+        };
+        addResource(manifestResource);
+        await fetchResource(manifestResource, pagePath, entry.depth);
+      }
+    }
+  }
+
+  const findings = analyseExposure({ resources: [...resources.values()], bodies, headers });
+  const rendering = Object.fromEntries(renderingRoutes);
+
+  return {
+    pages,
+    routes: [...routes.values()],
+    resources: [...resources.values()],
+    components: [...components.values()],
+    relationships,
+    findings,
+    checks,
+    blocked: [],
+    errors,
+    bodies: cappedBodies(bodies),
+    rendering: { summary: summariseRendering(rendering), routes: rendering, dynamic: false },
+  };
+}
+
+/** Crawl through the desktop shell when it is present, otherwise in the browser. */
+export async function runCrawl(startUrl: string, options: CrawlRunOptions): Promise<CrawlResult> {
+  const api =
+    typeof window === "undefined"
+      ? undefined
+      : (window as unknown as { electronAPI?: { crawl?: (payload: unknown) => Promise<CrawlResult> } }).electronAPI;
+
+  if (api?.crawl !== undefined) {
+    return api.crawl({
+      requestedUrl: startUrl,
+      localScope: options.localScope === true,
+      localScopeReason: options.localScopeReason ?? null,
+      maxDepth: options.maxDepth,
+      maxPages: options.maxPages,
+      sameOriginOnly: options.sameOriginOnly,
+      dynamic: options.dynamic === true,
+      headers: options.auth?.headers,
+      cookies: options.auth?.cookies,
+    });
+  }
+
+  return crawlInBrowser(startUrl, options);
+}

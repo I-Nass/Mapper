@@ -25,6 +25,7 @@ test("a secret-like token is redacted and keeps a stable fingerprint", () => {
   assert.equal(finding.redacted, true);
   assert.ok(!finding.evidence.includes(secret));
   assert.match(finding.evidence, /^\[redacted:[a-f0-9]{8}\]$/);
+  assert.equal(finding.reveal, secret);
   assert.equal(redact(secret), redact(secret));
 });
 

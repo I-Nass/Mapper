@@ -14,7 +14,7 @@ export function StructureGraph({ nodes, edges, selected, onSelect }: StructureGr
   const height = Math.max(220, ...positions.map((position) => position.y + 70));
 
   return (
-    <svg className="structure-graph" viewBox={`0 0 720 ${height}`} role="img" aria-label="Route graph">
+    <svg className="structure-graph" viewBox={`0 0 720 ${height}`} role="group" aria-label="Route graph">
       {edges.map((edge) => {
         const from = byId.get(edge.from);
         const to = byId.get(edge.to);

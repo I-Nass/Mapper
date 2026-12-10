@@ -38,6 +38,7 @@ export interface SessionRow {
   session_id: string;
   target_id: string;
   session_type: string;
+  rendering_classification: string | null;
   scan_configuration: unknown;
   local_scope_enabled: boolean;
   local_scope_reason: string | null;
@@ -95,7 +96,7 @@ export interface StartSessionOptions {
 const TARGET_COLUMNS = `target_id, project_id, target_url, target_domain, scope_definition,
   authorization_reference, local_scope_enabled, local_scope_reason, local_scope_enabled_at, created_at`;
 
-const SESSION_COLUMNS = `session_id, target_id, session_type, scan_configuration,
+const SESSION_COLUMNS = `session_id, target_id, session_type, rendering_classification, scan_configuration,
   local_scope_enabled, local_scope_reason, local_scope_record, scope_policy_version,
   tls_verification_disabled, started_at, completed_at, session_status`;
 
@@ -201,6 +202,18 @@ export async function finishSession(db: Database, sessionId: string, status = "c
   await db.query(`update recon_session set session_status = $2, completed_at = now() where session_id = $1`, [
     sessionId,
     status,
+  ]);
+}
+
+/** Store the estimated rendering model for a session (Section 6.4). */
+export async function setSessionRendering(
+  db: Database,
+  sessionId: string,
+  classification: string,
+): Promise<void> {
+  await db.query(`update recon_session set rendering_classification = $2 where session_id = $1`, [
+    sessionId,
+    classification,
   ]);
 }
 

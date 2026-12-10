@@ -14,6 +14,12 @@ export interface Disclosure {
   detail: string;
   evidence: string;
   redacted: boolean;
+  /**
+   * The unredacted match, kept only so the operator can reveal it on demand in
+   * the app (Section 5.5 protected evidence workflow). It is never written to a
+   * report or an export. Null when the evidence carries nothing sensitive.
+   */
+  reveal: string | null;
 }
 
 export interface ExposureResource {
@@ -64,6 +70,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
         detail: "A source map is referenced by a public resource.",
         evidence: resource.url,
         redacted: false,
+        reveal: null,
       });
     }
 
@@ -81,6 +88,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
         detail: "A public script points at a source map.",
         evidence: sourceMap[1],
         redacted: false,
+        reveal: null,
       });
     }
 
@@ -93,6 +101,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
           detail: "A string looks like a credential. Verify it before you trust it.",
           evidence: redact(match[0]),
           redacted: true,
+          reveal: match[0],
         });
       }
     }
@@ -110,6 +119,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
             detail: `The resource exposes configuration keys: ${keys.join(", ")}.`,
             evidence: resource.url,
             redacted: false,
+            reveal: null,
           });
         }
       } catch {
@@ -126,6 +136,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
           detail: "An HTML comment contains a word that may describe an internal detail.",
           evidence: match[1].trim().slice(0, 200),
           redacted: false,
+          reveal: null,
         });
       }
     }
@@ -139,6 +150,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
       detail: "A response header names the server or framework.",
       evidence: headerText.slice(0, 200),
       redacted: false,
+      reveal: null,
     });
   }
 

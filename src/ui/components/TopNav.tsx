@@ -7,6 +7,7 @@ export type TabId =
   | "visual"
   | "resources"
   | "technology"
+  | "design"
   | "findings"
   | "history"
   | "reports"
@@ -18,6 +19,7 @@ const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
   { id: "visual", label: "Visual" },
   { id: "resources", label: "Resources" },
   { id: "technology", label: "Technology" },
+  { id: "design", label: "Design" },
   { id: "findings", label: "Findings" },
   { id: "history", label: "Scan History" },
   { id: "reports", label: "Reports" },

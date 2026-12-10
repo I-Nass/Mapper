@@ -15,7 +15,14 @@ import {
   type AddressResolver,
   type GuardCheck,
 } from "../net/guard.ts";
+import { isPlaywrightAvailable, renderGuarded } from "../net/playwrightAdapter.ts";
 import { analyseExposure } from "../exposure/detect.ts";
+import {
+  classifyRendering,
+  summariseRendering,
+  type RenderingClassification,
+  type RenderingSummary,
+} from "../rendering/classify.ts";
 import { parseHtml } from "../scan/parseHtml.ts";
 import { parseCss } from "./parseCss.ts";
 import { parseJs } from "./parseJs.ts";
@@ -61,6 +68,8 @@ export interface DiscoveredFinding {
   detail: string | null;
   evidence: string | null;
   redacted: boolean;
+  /** Unredacted match for an on-demand reveal. Never written to a report. */
+  reveal: string | null;
 }
 
 export interface CrawlOptions {
@@ -71,6 +80,16 @@ export interface CrawlOptions {
   localScopeReason?: string | null;
   limiterPerMinute?: number;
   resolver?: AddressResolver;
+  /** Extra request headers for an authorized authenticated session. */
+  headers?: Record<string, string>;
+  /** Cookies for an authorized authenticated session. Held in memory only. */
+  cookies?: Array<{ name: string; value: string; domain?: string }>;
+  /**
+   * When true and Playwright is installed, Mapper renders the start route in a
+   * headless browser and classifies the post-JavaScript DOM. The static crawl is
+   * unchanged; this only adds a dynamic observation (Section 6.3).
+   */
+  dynamic?: boolean;
 }
 
 export interface CrawlResult {
@@ -83,6 +102,18 @@ export interface CrawlResult {
   checks: GuardCheck[];
   blocked: [];
   errors: Array<{ url: string; message: string }>;
+  /**
+   * Text bodies Mapper fetched, keyed by URL, each capped. Used only for the
+   * reconstruction preview. Never stored in the database.
+   */
+  bodies?: Record<string, string>;
+  /** Evidence based rendering estimate per route, with a session summary (Section 6.4). */
+  rendering?: {
+    summary: RenderingSummary;
+    routes: Record<string, RenderingClassification>;
+    /** True when a headless browser observed the post-JavaScript DOM. */
+    dynamic: boolean;
+  };
 }
 
 interface QueueEntry {
@@ -129,6 +160,24 @@ function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+const MAX_BODY_CHARS = 512 * 1024;
+const MAX_TOTAL_BODY_CHARS = 8 * 1024 * 1024;
+
+/** Capped copy of the fetched bodies, safe to hand to the preview. */
+function cappedBodies(bodies: ReadonlyMap<string, string>): Record<string, string> {
+  const result: Record<string, string> = {};
+  let total = 0;
+  for (const [url, body] of bodies) {
+    if (total >= MAX_TOTAL_BODY_CHARS) {
+      break;
+    }
+    const capped = body.length > MAX_BODY_CHARS ? body.slice(0, MAX_BODY_CHARS) : body;
+    result[url] = capped;
+    total += capped.length;
+  }
+  return result;
+}
+
 function resourceKind(parsedKind: "image" | "script" | "style"): DiscoveredResource["kind"] {
   if (parsedKind === "script") return "js";
   if (parsedKind === "style") return "css";
@@ -160,6 +209,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const headers: Record<string, string> = {};
   const errors: Array<{ url: string; message: string }> = [];
   const pages: CrawlResult["pages"] = [];
+  const renderingRoutes = new Map<string, RenderingClassification>();
   let resourceFetches = 0;
 
   const addRoute = (route: DiscoveredRoute): void => {
@@ -207,6 +257,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         localScopeReason: options.localScopeReason ?? null,
         resolver: options.resolver,
         limiter,
+        headers: options.headers,
+        cookies: options.cookies,
       });
       checks.push(...result.checks);
       bodies.set(resource.url, result.body);
@@ -344,6 +396,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         localScopeReason: options.localScopeReason ?? null,
         resolver: options.resolver,
         limiter,
+        headers: options.headers,
+        cookies: options.cookies,
       });
       checks.push(...result.checks);
       bodies.set(result.url, result.body);
@@ -373,6 +427,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
 
     pages.push({ url: data.url, status: data.status, title: data.title, depth: data.depth });
     const pagePath = pathOf(data.url);
+    renderingRoutes.set(pagePath, classifyRendering({ html: data.body, url: data.url }));
     const parsed = parseHtml(data.body, data.url);
 
     addRoute({
@@ -459,11 +514,40 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     }
   }
 
+  // Optional dynamic pass (Section 6.3): render the start route in a browser and
+  // classify the post-JavaScript DOM. Skipped unless asked for and installed.
+  let dynamic = false;
+  if (options.dynamic === true && (await isPlaywrightAvailable())) {
+    try {
+      const rendered = await renderGuarded(start, {
+        localScope: options.localScope === true,
+        localScopeReason: options.localScopeReason ?? null,
+        resolver: options.resolver,
+        limiter,
+      });
+      checks.push(...rendered.checks);
+      dynamic = true;
+      if (rendered.html.trim() !== "") {
+        const observed = classifyRendering({ html: rendered.html, url: rendered.finalUrl });
+        bodies.set(rendered.finalUrl, rendered.html);
+        renderingRoutes.set(pathOf(rendered.finalUrl), {
+          ...observed,
+          confidence: "observed",
+          evidence: ["Observed the post-JavaScript DOM in a headless browser.", ...observed.evidence],
+        });
+      }
+    } catch (error) {
+      errors.push({ url: start, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   const findings = analyseExposure({
     resources: [...resourceUrls.values()],
     bodies,
     headers,
   });
+
+  const rendering = Object.fromEntries(renderingRoutes);
 
   return {
     pages,
@@ -475,5 +559,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     checks,
     blocked: [],
     errors,
+    bodies: cappedBodies(bodies),
+    rendering: { summary: summariseRendering(rendering), routes: rendering, dynamic },
   };
 }

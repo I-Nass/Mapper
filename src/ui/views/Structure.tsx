@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 
-import type { DiscoveredRoute } from "../../core/discovery/crawler.ts";
+import type { CrawlResult } from "../../core/discovery/crawler.ts";
+import { RENDERING_LABELS } from "../../core/rendering/classify.ts";
 import type { GraphNode, RouteNode } from "../../core/structure/hierarchy.ts";
 import { buildRouteTree, flattenTree, toGraph } from "../../core/structure/hierarchy.ts";
-import type { ScanResult } from "../scanBrowser.ts";
 import type { SessionView } from "../session.ts";
 import { RouteTree } from "../components/RouteTree.tsx";
 import { StructureGraph } from "../components/StructureGraph.tsx";
@@ -11,61 +11,16 @@ import { StructureGraph3d } from "../components/StructureGraph3d.tsx";
 
 interface StructureProps {
   session: SessionView | null;
-  result: ScanResult | null;
+  crawl: CrawlResult | null;
   scanning: boolean;
   onSelect: (route: string) => void;
 }
 
-function pathOf(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return null;
-    }
-    return parsed.pathname || "/";
-  } catch {
-    return null;
-  }
-}
-
-function routesFromScan(result: ScanResult): DiscoveredRoute[] {
-  const rootPath = pathOf(result.finalUrl) ?? "/";
-  const routes: DiscoveredRoute[] = [
-    {
-      path: rootPath,
-      depth: 0,
-      parentPath: null,
-      observed: true,
-      source: "html-link",
-      confidence: "observed",
-    },
-  ];
-
-  const seen = new Set([rootPath]);
-  for (const link of result.links) {
-    const path = pathOf(link.href);
-    if (path === null || path === rootPath || seen.has(path)) {
-      continue;
-    }
-    seen.add(path);
-    routes.push({
-      path,
-      depth: 1,
-      parentPath: rootPath,
-      observed: true,
-      source: "html-link",
-      confidence: "observed",
-    });
-  }
-
-  return routes;
-}
-
-export function Structure({ session, result, scanning, onSelect }: StructureProps) {
+export function Structure({ session, crawl, scanning, onSelect }: StructureProps) {
   const [view, setView] = useState<"tree" | "graph" | "3d">("tree");
   const [selected, setSelected] = useState<string | null>(null);
 
-  const tree = useMemo(() => (result === null ? null : buildRouteTree(routesFromScan(result))), [result]);
+  const tree = useMemo(() => (crawl === null ? null : buildRouteTree(crawl.routes)), [crawl]);
   const graph = useMemo(() => (tree === null ? null : toGraph(tree)), [tree]);
   const chosen = useMemo(() => {
     if (tree === null || selected === null) {
@@ -73,6 +28,9 @@ export function Structure({ session, result, scanning, onSelect }: StructureProp
     }
     return flattenTree(tree).find((node) => node.path === selected) ?? null;
   }, [tree, selected]);
+
+  const selectedRendering =
+    chosen === null ? null : (crawl?.rendering?.routes[chosen.path] ?? null);
 
   function handleSelect(node: RouteNode | GraphNode): void {
     setSelected(node.path);
@@ -95,16 +53,31 @@ export function Structure({ session, result, scanning, onSelect }: StructureProp
         Target {session.targetUrl}. A confidence word marks every route, so colour is not the only signal.
       </p>
 
-      {scanning ? <p className="panel-note">Scanning the target…</p> : null}
-      {!scanning && result === null ? (
+      {scanning ? <p className="panel-note">Crawling the target…</p> : null}
+      {!scanning && crawl === null ? (
         <p className="empty-state">No route data yet. Start a scan on the New scan tab.</p>
       ) : null}
-      {!scanning && result !== null && result.error !== null ? (
-        <p className="panel-note">Scan failed: {result.error}</p>
+      {!scanning && crawl !== null && crawl.errors.length > 0 ? (
+        <p className="panel-note">
+          {crawl.errors.length} URL{crawl.errors.length === 1 ? "" : "s"} were blocked or unreachable and are left out of the map.
+        </p>
       ) : null}
 
       {!scanning && tree !== null && graph !== null ? (
         <>
+          <p className="panel-note">
+            {crawl?.pages.length ?? 0} page{crawl?.pages.length === 1 ? "" : "s"} fetched, {crawl?.routes.length ?? 0} routes
+            discovered.
+          </p>
+
+          {crawl?.rendering !== undefined ? (
+            <p className="panel-note">
+              Rendering estimate: <strong>{RENDERING_LABELS[crawl.rendering.summary.model]}</strong>
+              {crawl.rendering.summary.mixed ? " (routes differ)" : ""}. Estimated from the server response, so it is not an
+              observed fact and individual routes may differ.
+            </p>
+          ) : null}
+
           <div className="view-toggle" role="group" aria-label="Structure view">
             <button type="button" className={`button ${view === "tree" ? "button-primary" : "button-secondary"}`} onClick={() => setView("tree")}>
               Tree
@@ -119,7 +92,7 @@ export function Structure({ session, result, scanning, onSelect }: StructureProp
 
           <div className="structure-layout">
             <div className="structure-main">
-              {view === "tree" ? <RouteTree nodes={tree.children} selected={selected} onSelect={handleSelect} /> : null}
+              {view === "tree" ? <RouteTree nodes={[tree]} selected={selected} onSelect={handleSelect} /> : null}
               {view === "graph" ? (
                 <StructureGraph nodes={graph.nodes} edges={graph.edges} selected={selected} onSelect={handleSelect} />
               ) : null}
@@ -137,6 +110,21 @@ export function Structure({ session, result, scanning, onSelect }: StructureProp
                     Confidence: <strong>{chosen.confidence}</strong>
                   </p>
                   <p>{chosen.observed ? "Observed directly." : "Inferred from evidence. Mapper does not claim it was visited."}</p>
+                  {selectedRendering === null ? (
+                    <p className="panel-note">Rendering: not estimated for this route (it was not fetched).</p>
+                  ) : (
+                    <div className="rendering-note">
+                      <p>
+                        Rendering: <strong>{RENDERING_LABELS[selectedRendering.model]}</strong>{" "}
+                        ({selectedRendering.confidence})
+                      </p>
+                      <ul className="result-list">
+                        {selectedRendering.evidence.map((line, index) => (
+                          <li key={index}>{line}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   <button type="button" className="button button-secondary" onClick={() => handleSelect(chosen)}>
                     Open reconstruction
                   </button>

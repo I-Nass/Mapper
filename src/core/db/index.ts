@@ -77,6 +77,7 @@ export {
   importSessionScope,
   listScopeDecisions,
   recordScopeDecision,
+  setSessionRendering,
   setTargetScope,
   startSession,
   type CreateTargetInput,

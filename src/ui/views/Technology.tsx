@@ -1,24 +1,40 @@
 import { useMemo } from "react";
 
 import { detectTechnologies } from "../../core/technology/detect.ts";
+import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import type { ScanResult } from "../scanBrowser.ts";
 import type { SessionView } from "../session.ts";
 
 interface TechnologyProps {
   session: SessionView | null;
   result: ScanResult | null;
+  crawl?: CrawlResult | null;
 }
 
-export function Technology({ session, result }: TechnologyProps) {
+export function Technology({ session, result, crawl = null }: TechnologyProps) {
   const matches = useMemo(() => {
-    if (result === null) {
+    if (result === null && crawl === null) {
       return [];
     }
-    return detectTechnologies({
-      html: result.html,
-      resources: result.resources.map((resource) => ({ url: resource.url })),
+    const seen = new Set<string>();
+    const resources = [
+      ...(result?.resources.map((resource) => ({ url: resource.url })) ?? []),
+      ...(crawl?.resources.map((resource) => ({ url: resource.url })) ?? []),
+    ].filter((resource) => {
+      if (seen.has(resource.url)) {
+        return false;
+      }
+      seen.add(resource.url);
+      return true;
     });
-  }, [result]);
+
+    return detectTechnologies({
+      html: result?.html,
+      resources,
+    });
+  }, [result, crawl]);
+
+  const hasData = result !== null || (crawl !== null && crawl.resources.length > 0);
 
   if (session === null) {
     return (
@@ -36,7 +52,7 @@ export function Technology({ session, result }: TechnologyProps) {
         A match needs a signature. A file name alone does not declare a framework. Every match lists its evidence.
       </p>
 
-      {result === null ? (
+      {!hasData ? (
         <p className="empty-state">No scan data yet. Start a scan on the New scan tab.</p>
       ) : matches.length === 0 ? (
         <p className="empty-state">No technology signature matched.</p>

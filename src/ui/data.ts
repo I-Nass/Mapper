@@ -1,11 +1,22 @@
 import { getDatabase } from "./db.ts";
 import { analyseExposure } from "../core/exposure/detect.ts";
-import { saveArtifacts } from "../core/db/artifactRepository.ts";
+import { loadSessionArtifacts, saveArtifacts } from "../core/db/artifactRepository.ts";
+import type {
+  CrawlResult,
+  DiscoveredComponent,
+  DiscoveredFinding,
+  DiscoveredResource,
+  DiscoveredRoute,
+  RouteConfidence,
+} from "../core/discovery/crawler.ts";
+import { renderingModels, summariseRendering, type RenderingModel } from "../core/rendering/classify.ts";
 import {
   createProject,
   createTarget,
+  getSession,
   startSession,
   recordScopeDecision,
+  setSessionRendering,
   finishSession,
 } from "../core/db/scopeRepository.ts";
 import type { ScanResult } from "../core/scan/index.ts";
@@ -30,6 +41,7 @@ export async function persistScan(
   result: ScanResult,
   storage: Storage | null,
   authenticated = false,
+  crawl: CrawlResult | null = null,
 ): Promise<string | null> {
   try {
     const db = await getDatabase();
@@ -52,35 +64,164 @@ export async function persistScan(
       configuration: { source: "ui" },
     });
 
-    for (const check of result.checks) {
-      await recordScopeDecision(db, dbSession.session_id, {
-        record: check.record,
-        addresses: check.addresses,
-      });
+    const decisions = [
+      ...result.checks.map((check) => ({ record: check.record, addresses: check.addresses })),
+      ...(crawl?.checks ?? []).map((check) => ({ record: check.record, addresses: check.addresses })),
+    ];
+    for (const decision of decisions) {
+      await recordScopeDecision(db, dbSession.session_id, decision);
     }
 
-    const findings = analyseExposure({
-      resources: result.resources.map((resource) => ({ url: resource.url, kind: resource.kind })),
-      bodies: new Map([[result.finalUrl, result.html]]),
-    });
-    if (findings.length > 0) {
-      await saveArtifacts(db, dbSession.session_id, {
-        pages: [],
-        routes: [],
-        resources: [],
-        components: [],
-        relationships: [],
-        findings,
-        checks: [],
-        blocked: [],
-        errors: [],
+    if (crawl !== null) {
+      await saveArtifacts(db, dbSession.session_id, crawl);
+    } else {
+      const findings = analyseExposure({
+        resources: result.resources.map((resource) => ({ url: resource.url, kind: resource.kind })),
+        bodies: new Map([[result.finalUrl, result.html]]),
       });
+      if (findings.length > 0) {
+        await saveArtifacts(db, dbSession.session_id, {
+          pages: [],
+          routes: [],
+          resources: [],
+          components: [],
+          relationships: [],
+          findings,
+          checks: [],
+          blocked: [],
+          errors: [],
+        });
+      }
     }
 
     await finishSession(db, dbSession.session_id, result.error === null ? "complete" : "failed");
+    if (crawl !== null && crawl.rendering !== undefined) {
+      await setSessionRendering(db, dbSession.session_id, crawl.rendering.summary.model);
+    }
     return dbSession.session_id;
   } catch (error) {
     console.warn("Mapper could not save the scan to the database.", error);
+    return null;
+  }
+}
+
+const RESOURCE_KINDS = new Set<DiscoveredResource["kind"]>([
+  "html",
+  "css",
+  "js",
+  "image",
+  "font",
+  "manifest",
+  "sourcemap",
+  "other",
+]);
+const ROUTE_SOURCES = new Set<DiscoveredRoute["source"]>(["html-link", "js-route", "manifest", "browser"]);
+const CONFIDENCES = new Set<RouteConfidence>(["observed", "reconstructed", "partial", "inferred", "unavailable"]);
+const COMPONENT_ORIGINS = new Set<DiscoveredComponent["origin"]>(["js-identifier", "css-class", "html-element"]);
+const SEVERITIES = new Set<DiscoveredFinding["severity"]>(["info", "low", "medium", "high"]);
+
+function pick<T extends string>(allowed: Set<T>, value: string, fallback: T): T {
+  return allowed.has(value as T) ? (value as T) : fallback;
+}
+
+function storedRenderingModel(value: string | null): RenderingModel | null {
+  if (value === null) {
+    return null;
+  }
+  return (renderingModels() as readonly string[]).includes(value) ? (value as RenderingModel) : null;
+}
+
+/**
+ * Rebuild the crawl result for a session that was saved earlier, so Structure,
+ * Resources, Findings and the reconstruction views are not blank when the
+ * operator opens it from Scan History. Text bodies are not stored, so the
+ * reconstruction fetches the selected route on demand instead.
+ */
+export async function loadPersistedScan(entry: SessionView): Promise<CrawlResult | null> {
+  const dbSessionId = entry.dbSessionId ?? null;
+  if (dbSessionId === null) {
+    return null;
+  }
+  try {
+    const db = await getDatabase();
+    const session = await getSession(db, dbSessionId);
+    if (session === null) {
+      return null;
+    }
+    const artifacts = await loadSessionArtifacts(db, dbSessionId);
+
+    const urlFor = (path: string): string => {
+      try {
+        return new URL(path, entry.targetUrl).toString();
+      } catch {
+        return path;
+      }
+    };
+
+    const routes: DiscoveredRoute[] = artifacts.routes.map((row) => ({
+      path: row.path,
+      depth: row.depth,
+      parentPath: row.parent_path,
+      observed: row.observed === true,
+      source: pick(ROUTE_SOURCES, row.source, "html-link"),
+      confidence: pick(CONFIDENCES, row.confidence, "inferred"),
+    }));
+
+    const resources: DiscoveredResource[] = artifacts.resources.map((row) => ({
+      url: row.url,
+      kind: pick(RESOURCE_KINDS, row.kind, "other"),
+      contentType: row.content_type,
+      bytes: row.bytes,
+      sha256: row.sha256,
+    }));
+
+    const components: DiscoveredComponent[] = artifacts.components.map((row) => ({
+      name: row.name,
+      origin: pick(COMPONENT_ORIGINS, row.origin, "html-element"),
+      sourceResourceUrl: null,
+      confidence: pick(CONFIDENCES, row.confidence, "inferred"),
+    }));
+
+    const findings: DiscoveredFinding[] = artifacts.findings.map((row) => ({
+      category: row.category,
+      severity: pick(SEVERITIES, row.severity, "info"),
+      title: row.title,
+      detail: row.detail,
+      evidence: row.evidence,
+      redacted: row.redacted === true,
+      reveal: row.reveal,
+    }));
+
+    const pages: CrawlResult["pages"] = routes
+      .filter((route) => route.observed)
+      .map((route) => ({ url: urlFor(route.path), status: 0, title: null, depth: route.depth }));
+
+    const model = storedRenderingModel(session.rendering_classification);
+    const rendering: CrawlResult["rendering"] =
+      model === null
+        ? undefined
+        : {
+            summary: summariseRendering({
+              "/": { model, confidence: "inferred", evidence: ["Reloaded from the stored session."], hydrationMarkers: [] },
+            }),
+            routes: {},
+            dynamic: false,
+          };
+
+    return {
+      pages,
+      routes,
+      resources,
+      components,
+      relationships: [],
+      findings,
+      checks: [],
+      blocked: [],
+      errors: [],
+      rendering,
+    };
+  } catch (error) {
+    console.warn("Mapper could not reload the stored scan.", error);
     return null;
   }
 }

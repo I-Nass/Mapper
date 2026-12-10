@@ -8,13 +8,38 @@
  * in src/core/net in a later phase, over IPC.
  */
 
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, ipcMain, session, shell } from "electron";
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const isDev = process.argv.includes("--dev");
+
+/**
+ * Execute-mode kill switch. While the operator looks at an "attempt to execute"
+ * preview, Mapper cancels every renderer request except the app itself. The
+ * frame's own policy already blocks loads; this is the belt-and-braces layer
+ * that also stops self-navigation and beacons.
+ */
+let previewNetworkLock = false;
+
+function isAppRequest(url) {
+  if (url.startsWith("file:") || url.startsWith("data:") || url.startsWith("blob:") || url.startsWith("devtools:")) {
+    return true;
+  }
+  return isDev && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(url);
+}
+
+function installPreviewNetworkLock() {
+  session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+    if (previewNetworkLock && !isAppRequest(details.url)) {
+      callback({ cancel: true });
+      return;
+    }
+    callback({});
+  });
+}
 
 function createWindow() {
   const window = new BrowserWindow({
@@ -45,9 +70,8 @@ function createWindow() {
   }
 }
 
-ipcMain.handle("mapper:scan", async (_event, payload) => {
-  const script = join(here, "..", "src", "core", "scan", "scanCli.ts");
-  return await new Promise((resolve, reject) => {
+function runCli(script, payload) {
+  return new Promise((resolve, reject) => {
     const child = spawn("node", ["--experimental-strip-types", script, JSON.stringify(payload ?? {})], {
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -62,7 +86,7 @@ ipcMain.handle("mapper:scan", async (_event, payload) => {
     child.on("error", reject);
     child.on("close", (code) => {
       if (code !== 0) {
-        reject(new Error(stderr.trim() || `Scan process exited with code ${code}.`));
+        reject(new Error(stderr.trim() || `Mapper process exited with code ${code}.`));
         return;
       }
       try {
@@ -72,9 +96,27 @@ ipcMain.handle("mapper:scan", async (_event, payload) => {
       }
     });
   });
+}
+
+ipcMain.handle("mapper:scan", (_event, payload) =>
+  runCli(join(here, "..", "src", "core", "scan", "scanCli.ts"), payload),
+);
+
+ipcMain.handle("mapper:crawl", (_event, payload) =>
+  runCli(join(here, "..", "src", "core", "discovery", "crawlCli.ts"), payload),
+);
+
+ipcMain.handle("mapper:fetch-route", (_event, payload) =>
+  runCli(join(here, "..", "src", "core", "visual", "routeCli.ts"), payload),
+);
+
+ipcMain.handle("mapper:preview-lock", (_event, on) => {
+  previewNetworkLock = on === true;
+  return previewNetworkLock;
 });
 
 app.whenReady().then(() => {
+  installPreviewNetworkLock();
   createWindow();
 
   app.on("activate", () => {

@@ -39,6 +39,7 @@ const artifacts = (routes: string[], findings = 0) => ({
     detail: null,
     evidence: null,
     redacted: false,
+    reveal: null,
   })),
   checks: [],
   blocked: [] as [],
@@ -97,6 +98,53 @@ test("a report from a stored session lists each decision row", async () => {
     assert.ok(html.includes("allowed-local-scope"));
     assert.ok(html.includes("/user/profile"));
     assert.ok(html.includes("Finding 0"));
+  } finally {
+    await db.close();
+  }
+});
+
+test("a redacted finding keeps its reveal, and the report stays redacted", async () => {
+  const opened = await openDatabase();
+  const db = opened.db;
+  const secret = "AIza" + "B".repeat(35);
+
+  try {
+    const project = await createProject(db, "Reveal project");
+    const target = await createTarget(db, {
+      projectId: project.project_id,
+      targetUrl: "http://127.0.0.1:8080/",
+      targetDomain: "127.0.0.1",
+      localScope: true,
+      localScopeReason: LAB.localScopeReason,
+    });
+    const session = await startSession(db, target.target_id);
+
+    await saveArtifacts(db, session.session_id, {
+      ...artifacts(["/"]),
+      findings: [
+        {
+          category: "secret-like",
+          severity: "high" as const,
+          title: "Possible Google API key",
+          detail: "A string looks like a credential.",
+          evidence: "[redacted:deadbeef]",
+          redacted: true,
+          reveal: secret,
+        },
+      ],
+    });
+    await finishSession(db, session.session_id, "complete");
+
+    const stored = await loadSessionArtifacts(db, session.session_id);
+    assert.equal(stored.findings[0].reveal, secret);
+
+    const input = reportInputFromDatabase(sessionView(target.target_url, session.session_id), {
+      decisions: [],
+      artifacts: stored,
+    });
+    const html = renderHtmlReport(input);
+    assert.ok(html.includes("[redacted:deadbeef]"));
+    assert.ok(!html.includes(secret));
   } finally {
     await db.close();
   }

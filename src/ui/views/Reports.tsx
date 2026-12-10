@@ -11,6 +11,7 @@ import { downloadFile } from "../download.ts";
 import { getDatabase } from "../db.ts";
 import { listScopeDecisions, type ScopeDecisionRow } from "../../core/db/scopeRepository.ts";
 import { loadSessionArtifacts, type SessionArtifacts } from "../../core/db/artifactRepository.ts";
+import { compareSessionSnapshots, type SnapshotDiff } from "../../core/db/history.ts";
 import { reportFileName, reportInputFromDatabase, reportInputFromSession } from "../reportAdapter.ts";
 import { formatTime, type SessionView } from "../session.ts";
 
@@ -79,6 +80,43 @@ export function Reports({ sessions, current }: ReportsProps) {
     before !== null && after !== null
       ? compareScope(reportInputFromSession(before), reportInputFromSession(after))
       : null;
+
+  const [diff, setDiff] = useState<SnapshotDiff | null>(null);
+  const [diffNote, setDiffNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const beforeDb = before?.dbSessionId ?? null;
+    const afterDb = after?.dbSessionId ?? null;
+    if (beforeDb === null || afterDb === null) {
+      setDiff(null);
+      setDiffNote(before === null || after === null ? null : "Both sessions need stored artifacts to compare.");
+      return () => {
+        active = false;
+      };
+    }
+
+    void (async () => {
+      try {
+        const db = await getDatabase();
+        const result = await compareSessionSnapshots(db, beforeDb, afterDb);
+        if (active) {
+          setDiff(result);
+          setDiffNote(null);
+        }
+      } catch (error) {
+        console.warn("Mapper could not compare the stored artifacts.", error);
+        if (active) {
+          setDiff(null);
+          setDiffNote("Mapper could not read the stored artifacts for these sessions.");
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [before?.dbSessionId, after?.dbSessionId]);
 
   function handleExport(format: "html" | "json" | "csv" | "pdf"): void {
     if (selected === null || input === null) {
@@ -220,6 +258,57 @@ export function Reports({ sessions, current }: ReportsProps) {
               </table>
             </div>
           </>
+        )}
+      </section>
+
+      <section className="report-compare" aria-labelledby="changes-title">
+        <h2 id="changes-title">Structural changes</h2>
+        <p className="panel-note">
+          Added and removed routes, resources, technologies and findings between the two selected sessions.
+        </p>
+        {diffNote !== null ? (
+          <p className="empty-state">{diffNote}</p>
+        ) : diff === null ? (
+          <p className="empty-state">Select two stored sessions to compare.</p>
+        ) : (
+          <div className="change-grid">
+            {(
+              [
+                ["Routes", diff.addedRoutes, diff.removedRoutes],
+                ["Resources", diff.addedResources, diff.removedResources],
+                ["Technologies", diff.addedTechnologies, diff.removedTechnologies],
+                ["Findings", diff.addedFindings, diff.removedFindings],
+              ] as const
+            ).map(([label, added, removed]) => (
+              <div key={label} className="change-block">
+                <h3>{label}</h3>
+                <p className="panel-note">
+                  Added {added.length}. Removed {removed.length}.
+                </p>
+                {added.length > 0 ? (
+                  <ul className="result-list">
+                    {added.slice(0, 20).map((entry) => (
+                      <li key={`a-${entry}`}>
+                        <span className="confidence-badge confidence-observed">added</span> {entry}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {removed.length > 0 ? (
+                  <ul className="result-list">
+                    {removed.slice(0, 20).map((entry) => (
+                      <li key={`r-${entry}`}>
+                        <span className="confidence-badge confidence-inferred">removed</span> {entry}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {added.length === 0 && removed.length === 0 ? (
+                  <p className="panel-note">No change.</p>
+                ) : null}
+              </div>
+            ))}
+          </div>
         )}
       </section>
     </section>
