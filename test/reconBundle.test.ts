@@ -67,3 +67,24 @@ test("the policy is always first in the head so it governs the document", () => 
   assert.ok(policyIndex > -1);
   assert.ok(policyIndex < firstScript);
 });
+
+test("a webfont that has no fallback is given a system stack", () => {
+  const bundle = buildReconBundle(
+    "/",
+    { ...EVIDENCE, css: ".brand { font-family: 'Product Sans'; }" },
+    "css",
+    "desktop",
+  );
+  assert.ok(bundle.document.includes("font-family: 'Product Sans', system-ui"));
+});
+
+test("a family that already names a safe fallback is left alone", () => {
+  const bundle = buildReconBundle(
+    "/",
+    { ...EVIDENCE, css: ".brand { font-family: Inter, sans-serif; }" },
+    "css",
+    "desktop",
+  );
+  assert.ok(bundle.document.includes("font-family: Inter, sans-serif;"));
+  assert.ok(!bundle.document.includes("sans-serif, system-ui"));
+});

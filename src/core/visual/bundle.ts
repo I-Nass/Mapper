@@ -63,6 +63,34 @@ function sanitiseCss(css: string): string {
     .replace(/javascript:/gi, "");
 }
 
+const SYSTEM_FONT_STACK =
+  'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+const SAFE_FONT_FALLBACK =
+  /(system-ui|-apple-system|sans-serif|serif|monospace|cursive|fantasy|Segoe UI|Roboto|Arial|Helvetica)/i;
+
+/**
+ * A client-rendered page often names a webfont Mapper never fetched: the remote
+ * @import is stripped, so the name resolves to nothing and the engine drops to a
+ * serif default, which makes the preview look broken. Where the author gave no
+ * safe fallback, append a system stack so text still renders. No network request
+ * is added.
+ */
+function substituteSystemFonts(css: string): string {
+  return css.replace(/font-family\s*:\s*([^;}]+)/gi, (match, value: string) => {
+    const declared = value.trim();
+    if (declared === "") {
+      return match;
+    }
+    const important = /\s*!important\s*$/i.exec(declared);
+    const families = (important === null ? declared : declared.slice(0, important.index)).trim();
+    const suffix = important === null ? "" : " !important";
+    if (families === "" || SAFE_FONT_FALLBACK.test(families)) {
+      return match;
+    }
+    return `font-family: ${families}, ${SYSTEM_FONT_STACK}${suffix}`;
+  });
+}
+
 /**
  * The frame has an opaque origin, so a relative url() in a stylesheet would
  * resolve against the frame, not the site. Rewrite every url() against the page
@@ -172,7 +200,10 @@ export function buildReconBundle(
     extra = scripts.map((source) => `<script>${guardScriptEnd(source)}</script>`).join("\n");
   }
 
-  const styleBlock = mode === "inert" ? "" : `<style>${absolutiseCssUrls(sanitiseCss(css), pageBase)}</style>`;
+  const styleBlock =
+    mode === "inert"
+      ? ""
+      : `<style>${substituteSystemFonts(absolutiseCssUrls(sanitiseCss(css), pageBase))}</style>`;
   const policy = reconPolicy(mode, originsOf(evidence.media ?? []));
   const document = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${BASE_STYLE}</style>${styleBlock}</head><body>${base.html}${extra}</body></html>`;
 

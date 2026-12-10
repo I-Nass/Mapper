@@ -3,9 +3,9 @@ import { useMemo, useState } from "react";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import { RENDERING_LABELS } from "../../core/rendering/classify.ts";
 import type { GraphNode, RouteNode } from "../../core/structure/hierarchy.ts";
-import { buildRouteTree, flattenTree, toGraph } from "../../core/structure/hierarchy.ts";
+import { buildRouteTree, classifyPath, flattenTree, toGraph } from "../../core/structure/hierarchy.ts";
 import type { SessionView } from "../session.ts";
-import { RouteTree } from "../components/RouteTree.tsx";
+import { KIND_LABELS, RouteTree, SOURCE_LABELS } from "../components/RouteTree.tsx";
 import { StructureGraph } from "../components/StructureGraph.tsx";
 import { StructureGraph3d } from "../components/StructureGraph3d.tsx";
 
@@ -19,8 +19,14 @@ interface StructureProps {
 export function Structure({ session, crawl, scanning, onSelect }: StructureProps) {
   const [view, setView] = useState<"tree" | "graph" | "3d">("tree");
   const [selected, setSelected] = useState<string | null>(null);
+  const [hideAssets, setHideAssets] = useState(false);
 
-  const tree = useMemo(() => (crawl === null ? null : buildRouteTree(crawl.routes)), [crawl]);
+  const routes = useMemo(() => {
+    const all = crawl?.routes ?? [];
+    return hideAssets ? all.filter((entry) => classifyPath(entry.path) !== "asset") : all;
+  }, [crawl, hideAssets]);
+
+  const tree = useMemo(() => (crawl === null ? null : buildRouteTree(routes)), [crawl, routes]);
   const graph = useMemo(() => (tree === null ? null : toGraph(tree)), [tree]);
   const chosen = useMemo(() => {
     if (tree === null || selected === null) {
@@ -50,7 +56,8 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
     <section className="panel panel-wide" aria-labelledby="structure-title">
       <h1 id="structure-title">Structure</h1>
       <p className="panel-note">
-        Target {session.targetUrl}. A confidence word marks every route, so colour is not the only signal.
+        Target {session.targetUrl}. A kind, a source and a confidence word mark every route, so colour is not the only
+        signal. Hover a node for its full path.
       </p>
 
       {scanning ? <p className="panel-note">Crawling the target…</p> : null}
@@ -90,6 +97,11 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
             </button>
           </div>
 
+          <label className="structure-filter">
+            <input type="checkbox" checked={hideAssets} onChange={(event) => setHideAssets(event.target.checked)} />
+            Hide asset paths (images, scripts, styles)
+          </label>
+
           <div className="structure-layout">
             <div className="structure-main">
               {view === "tree" ? <RouteTree nodes={[tree]} selected={selected} onSelect={handleSelect} /> : null}
@@ -105,7 +117,19 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
                 <p className="panel-note">Select a node to open its reconstruction.</p>
               ) : (
                 <>
-                  <p className="route-detail-path">{chosen.path}</p>
+                  <p className="route-detail-path" title={chosen.path}>
+                    {chosen.path}
+                  </p>
+                  <p>
+                    Kind: <span className={`kind-badge kind-${chosen.kind}`}>{KIND_LABELS[chosen.kind]}</span>
+                  </p>
+                  {chosen.matched ? (
+                    <p>
+                      Source: <span className={`source-badge source-${chosen.source}`}>{SOURCE_LABELS[chosen.source]}</span>
+                    </p>
+                  ) : (
+                    <p className="panel-note">A path prefix from a deeper route, not a discovered route itself.</p>
+                  )}
                   <p>
                     Confidence: <strong>{chosen.confidence}</strong>
                   </p>

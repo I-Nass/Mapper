@@ -291,6 +291,21 @@ Identify potential frontend components using:
 
 Group related routes into logical application sections.
 
+Each node carries three independent labels so a list of inferred strings can be told apart:
+
+- **Kind** — a heuristic on the path text alone: a view, a query variant, a static
+  asset (image, script, stylesheet, font, map) or a fragment Mapper cannot place.
+  It is an estimate, not an observation about the site.
+- **Source** — how Mapper found the path: an HTML link, a JavaScript route string, a
+  manifest or a browser observation. A path that is only a prefix of a deeper route
+  has no source of its own.
+- **Confidence** — the confidence word, as everywhere else. An inferred node never
+  becomes observed.
+
+The full path is shown on hover and in the detail pane, because a deep segment is
+trimmed in the tree. Nothing is hidden by default: asset and fragment paths stay in
+the map, and an operator may filter asset paths out on request.
+
 **D. Component relationships**
 
 Identify possible relationships between:
@@ -374,6 +389,11 @@ Generate visual approximations of identified components.
 **F. Incomplete reconstruction handling**
 
 When evidence is insufficient, Mapper must show missing sections rather than inventing page content.
+
+A client-rendered shell with no static navigation, stylesheet or form is reported as
+such; Mapper does not fabricate a page to make the preview look complete. Where a
+stylesheet names a webfont Mapper never fetched (a remote import is stripped), Mapper
+appends a system fallback so text still renders, and makes no new network request.
 
 ### Reconstruction classifications
 

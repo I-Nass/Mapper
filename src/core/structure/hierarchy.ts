@@ -9,6 +9,14 @@ import type { DiscoveredRoute, RouteConfidence } from "../discovery/crawler.ts";
 
 export type Confidence = RouteConfidence;
 
+/**
+ * A best-effort label for a path. The JavaScript heuristic records any quoted
+ * "/"-string, so a tree of inferred routes holds assets, query variants and
+ * stray fragments next to real pages. The kind separates them by the text of
+ * the path alone. It is a heuristic, not an observation about the site.
+ */
+export type RouteKind = "view" | "query" | "asset" | "other";
+
 export interface RouteNode {
   path: string;
   segment: string;
@@ -16,6 +24,9 @@ export interface RouteNode {
   observed: boolean;
   confidence: Confidence;
   source: "html-link" | "js-route" | "manifest" | "browser";
+  kind: RouteKind;
+  /** True once a discovered route has merged here. False for a bare path prefix. */
+  matched: boolean;
   children: RouteNode[];
 }
 
@@ -26,6 +37,7 @@ export interface GraphNode {
   depth: number;
   observed: boolean;
   confidence: Confidence;
+  kind: RouteKind;
 }
 
 export interface GraphEdge {
@@ -54,6 +66,36 @@ function segmentsOf(path: string): string[] {
   return path.split("/").filter((segment) => segment !== "");
 }
 
+/** File extensions that mark a path as a static asset rather than a page. */
+const ASSET_EXTENSIONS = new Set([
+  "js", "mjs", "cjs", "map",
+  "css", "scss", "sass", "less",
+  "png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "ico", "bmp",
+  "woff", "woff2", "ttf", "otf", "eot",
+  "mp4", "webm", "ogg", "ogv", "mp3", "wav", "m4a",
+  "json", "xml", "txt", "pdf", "wasm", "webmanifest", "csv",
+]);
+
+export function classifyPath(path: string): RouteKind {
+  const trimmed = path.trim();
+  if (trimmed === "" || trimmed === "/") {
+    return "view";
+  }
+  const withoutQuery = trimmed.split("?")[0]?.split("#")[0] ?? trimmed;
+  const last = segmentsOf(withoutQuery).pop() ?? "";
+  const dot = last.lastIndexOf(".");
+  if (dot > 0 && ASSET_EXTENSIONS.has(last.slice(dot + 1).toLowerCase())) {
+    return "asset";
+  }
+  if (trimmed.includes("?")) {
+    return "query";
+  }
+  if (last.startsWith("_") || /^[0-9]+$/.test(last)) {
+    return "other";
+  }
+  return "view";
+}
+
 function createNode(path: string, segment: string, depth: number): RouteNode {
   return {
     path,
@@ -62,18 +104,23 @@ function createNode(path: string, segment: string, depth: number): RouteNode {
     observed: false,
     confidence: "inferred",
     source: "html-link",
+    kind: classifyPath(path),
+    matched: false,
     children: [],
   };
 }
 
 function mergeNode(node: RouteNode, route: DiscoveredRoute): void {
   node.observed = node.observed || route.observed;
+  // A bare prefix starts as html-link. Once a real route merges here, its own
+  // source takes over, so a JS-derived node never keeps the link placeholder.
+  if (!node.matched || CONFIDENCE_RANK[route.confidence] >= CONFIDENCE_RANK[node.confidence]) {
+    node.source = route.source;
+  }
   if (CONFIDENCE_RANK[route.confidence] > CONFIDENCE_RANK[node.confidence]) {
     node.confidence = route.confidence;
   }
-  if (route.observed) {
-    node.source = route.source;
-  }
+  node.matched = true;
 }
 
 export function buildRouteTree(routes: DiscoveredRoute[]): RouteNode {
@@ -126,6 +173,7 @@ export function toGraph(tree: RouteNode): { nodes: GraphNode[]; edges: GraphEdge
       depth: node.depth,
       observed: node.observed,
       confidence: node.confidence,
+      kind: node.kind,
     });
     for (const child of node.children) {
       edges.push({ from: node.path, to: child.path });

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { buildRouteTree, flattenTree, toGraph } from "../src/core/structure/hierarchy.ts";
+import { buildRouteTree, classifyPath, flattenTree, toGraph } from "../src/core/structure/hierarchy.ts";
 import { layoutLayers } from "../src/core/structure/graph.ts";
 import { identifyComponents } from "../src/core/structure/components.ts";
 import type { DiscoveredRoute } from "../src/core/discovery/crawler.ts";
@@ -88,6 +88,28 @@ test("flattenTree returns every node once in depth-first order", () => {
     flattenTree(tree).map((node) => node.path),
     ["/", "/a", "/a/child", "/b"],
   );
+});
+
+test("classifyPath separates views, query variants, assets and fragments", () => {
+  assert.equal(classifyPath("/"), "view");
+  assert.equal(classifyPath("/login"), "view");
+  assert.equal(classifyPath("/cases?status=open"), "query");
+  assert.equal(classifyPath("/_vercel/insights/script.js"), "asset");
+  assert.equal(classifyPath("/Brand-removebg.png"), "asset");
+  assert.equal(classifyPath("/10"), "other");
+  assert.equal(classifyPath("/_next"), "other");
+});
+
+test("a JS-derived node keeps its source while a bare prefix has none", () => {
+  const tree = buildRouteTree(["/team/settings"].map((path) => route(path, { observed: false, source: "js-route", confidence: "inferred" })));
+  const team = tree.children.find((node) => node.segment === "team");
+  const settings = team?.children.find((node) => node.segment === "settings");
+
+  assert.ok(team !== undefined);
+  assert.equal(team.matched, false);
+  assert.ok(settings !== undefined);
+  assert.equal(settings.matched, true);
+  assert.equal(settings.source, "js-route");
 });
 
 test("identifyComponents reads HTML classes, CSS classes and JS identifiers", () => {

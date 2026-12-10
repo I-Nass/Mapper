@@ -680,6 +680,36 @@ th {
 .confidence-partial { border-color: #477daf; color: #2d5c85; }
 .confidence-unavailable { border-color: #b85b5b; color: #7f3535; }
 
+.kind-badge,
+.source-badge {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  background: var(--surface-soft, #eef3f8);
+  color: var(--ink-soft, #55606d);
+}
+
+.kind-view { border-color: #477daf; color: #2d5c85; }
+.kind-query { border-color: #7a6bb0; color: #4f4585; }
+.kind-asset { border-color: #b9853d; color: #7a4a12; }
+.kind-other { border-color: #9aa4ae; color: #5b646d; }
+
+.source-html-link { border-color: #39856b; color: #2e6b55; }
+.source-js-route { border-color: #b9853d; color: #7a4a12; }
+.source-manifest { border-color: #477daf; color: #2d5c85; }
+.source-browser { border-color: #7a6bb0; color: #4f4585; }
+
+.structure-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+  font-size: 0.85rem;
+}
+
 .structure-graph {
   width: 100%;
   min-width: 520px;
