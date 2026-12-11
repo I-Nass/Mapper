@@ -84,6 +84,9 @@ export interface DiscoveredFinding {
   /** Unredacted match for an on-demand reveal. Never written to a report. */
   reveal: string | null;
   status?: "open" | "verified" | "false-positive";
+  sourceUrl?: string | null;
+  line?: number | null;
+  column?: number | null;
 }
 
 export interface CrawlOptions {
@@ -272,6 +275,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const endpoints: DiscoveredEndpoint[] = [];
   const endpointKeys = new Set<string>();
   const sourceMaps: UnpackedSourceMap[] = [];
+  const sourceMapExposureBodies = new Map<string, string>();
+  const sourceMapExposureResources: Array<{ url: string; kind?: string }> = [];
   const screenshots: Record<string, string> = {};
   const staticBodies: Record<string, string> = {};
   let cancelled = false;
@@ -489,6 +494,11 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         const unpacked = parseSourceMap(result.body, resource.url);
         if (unpacked !== null) {
           sourceMaps.push(unpacked);
+          for (const snippet of unpacked.sourceSnippets ?? []) {
+            const virtualUrl = `${resource.url}#${snippet.path}`;
+            sourceMapExposureBodies.set(virtualUrl, snippet.content);
+            sourceMapExposureResources.push({ url: virtualUrl, kind: "js" });
+          }
           for (const comp of unpacked.components) {
             addComponent({
               name: comp,
@@ -626,6 +636,31 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         });
         enqueue(loc, 1, "/");
       }
+    }
+  }
+
+  if (options.includeRobotsAndSitemap !== false) {
+    const wellKnownConfigs = [
+      { path: "/.well-known/security.txt", kind: "other" as const, ct: "text/plain" },
+      { path: "/config.json", kind: "other" as const, ct: "application/json" },
+      { path: "/env.js", kind: "js" as const, ct: "application/javascript" },
+      { path: "/runtime-config.js", kind: "js" as const, ct: "application/javascript" },
+      { path: "/version.json", kind: "other" as const, ct: "application/json" },
+    ];
+    for (const probe of wellKnownConfigs) {
+      const probeUrl = `${startOrigin}${probe.path}`;
+      const probeBody = await tryDiscoveryFile(probeUrl);
+      if (probeBody === null) continue;
+      // Ignore SPA catch-all HTML fallbacks.
+      if (/^\s*<(?:!doctype\s+html|html\b)/i.test(probeBody)) continue;
+      bodies.set(probeUrl, probeBody);
+      addResource({
+        url: probeUrl,
+        kind: probe.kind,
+        contentType: probe.ct,
+        bytes: Buffer.byteLength(probeBody, "utf8"),
+        sha256: sha256(probeBody),
+      });
     }
   }
 
@@ -860,9 +895,13 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     }
   }
 
+  const exposureBodies = new Map(bodies);
+  for (const [k, v] of sourceMapExposureBodies) {
+    exposureBodies.set(k, v);
+  }
   const findings = analyseExposure({
-    resources: [...resourceUrls.values()],
-    bodies,
+    resources: [...resourceUrls.values(), ...sourceMapExposureResources],
+    bodies: exposureBodies,
     headers,
   });
 

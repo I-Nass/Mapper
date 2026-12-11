@@ -31,8 +31,16 @@ export function renderSarifReport(input: ReportInput): string {
       {
         physicalLocation: {
           artifactLocation: {
-            uri: input.target.url,
+            uri: finding.sourceUrl ?? input.target.url,
           },
+          ...(finding.line !== null && finding.line !== undefined
+            ? {
+                region: {
+                  startLine: finding.line,
+                  ...(finding.column !== null && finding.column !== undefined ? { startColumn: finding.column } : {}),
+                },
+              }
+            : {}),
         },
       },
     ],

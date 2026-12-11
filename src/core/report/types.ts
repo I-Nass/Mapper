@@ -22,7 +22,16 @@ export interface ReportArtifacts {
   routes: Array<{ path: string; observed: boolean; confidence: string; source?: string }>;
   resources: Array<{ url: string; kind: string; bytes?: number | null; sha256?: string | null }>;
   technologies: Array<{ name: string; category?: string; confidence?: string; evidence?: readonly string[] }>;
-  findings: Array<{ category: string; severity: string; title: string; evidence?: string | null; redacted?: boolean }>;
+  findings: Array<{
+    category: string;
+    severity: string;
+    title: string;
+    evidence?: string | null;
+    redacted?: boolean;
+    sourceUrl?: string | null;
+    line?: number | null;
+    column?: number | null;
+  }>;
   reconstructions: Array<{ route: string; classification: string; device?: string }>;
 }
 

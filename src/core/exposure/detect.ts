@@ -20,6 +20,9 @@ export interface Disclosure {
    * report or an export. Null when the evidence carries nothing sensitive.
    */
   reveal: string | null;
+  sourceUrl?: string | null;
+  line?: number | null;
+  column?: number | null;
 }
 
 export interface ExposureResource {
@@ -37,6 +40,22 @@ export interface ExposureInput {
 const SECRET_PATTERNS: ReadonlyArray<{ name: string; pattern: RegExp; severity: Disclosure["severity"] }> = [
   { name: "AWS access key", pattern: /AKIA[0-9A-Z]{16}/g, severity: "high" },
   { name: "Google API key", pattern: /AIza[0-9A-Za-z_-]{35}/g, severity: "high" },
+  { name: "OpenAI API key", pattern: /sk-(?:proj-)?[A-Za-z0-9_-]{24,}/g, severity: "high" },
+  { name: "Stripe key", pattern: /(?:pk|sk)_(?:live|test)_[0-9A-Za-z]{16,}/g, severity: "high" },
+  { name: "GitHub token", pattern: /gh[pousr]_[A-Za-z0-9]{20,}/g, severity: "high" },
+  { name: "Slack token", pattern: /xox[baprs]-[0-9A-Za-z-]{10,}/g, severity: "high" },
+  { name: "Private key block", pattern: /-----BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY-----/g, severity: "high" },
+  { name: "Hardcoded JWT", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, severity: "medium" },
+  {
+    name: "Database or broker connection string",
+    pattern: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^\s"'`<>]{6,160}/gi,
+    severity: "high",
+  },
+  {
+    name: "Webhook URL",
+    pattern: /https:\/\/(?:hooks\.slack\.com\/services\/[^\s"'`<>]+|discord(?:app)?\.com\/api\/webhooks\/[^\s"'`<>]+|[a-z0-9-]+\.webhook\.office\.com\/[^\s"'`<>]+)/gi,
+    severity: "high",
+  },
   {
     name: "Generic key or token",
     pattern: /(?:api[_-]?key|secret|token|password)\s*[:=]\s*["'][^"']{8,}["']/gi,
@@ -44,11 +63,25 @@ const SECRET_PATTERNS: ReadonlyArray<{ name: string; pattern: RegExp; severity: 
   },
 ];
 
+function lineAndColumn(text: string, index: number | undefined): { line: number | null; column: number | null } {
+  if (index === undefined || index < 0) return { line: null, column: null };
+  const prefix = text.slice(0, index);
+  const lines = prefix.split("\n");
+  return {
+    line: lines.length,
+    column: (lines[lines.length - 1]?.length ?? 0) + 1,
+  };
+}
+
 const CONFIG_KEYS = ["apiUrl", "api_base", "environment", "debug", "featureFlag", "endpoint"];
 
 function addUnique(rows: Disclosure[], row: Disclosure): void {
   const exists = rows.some(
-    (entry) => entry.category === row.category && entry.title === row.title && entry.evidence === row.evidence,
+    (entry) =>
+      entry.category === row.category &&
+      entry.title === row.title &&
+      entry.evidence === row.evidence &&
+      (entry.sourceUrl ?? null) === (row.sourceUrl ?? null),
   );
   if (!exists) {
     rows.push(row);
@@ -71,6 +104,9 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
         evidence: resource.url,
         redacted: false,
         reveal: null,
+        sourceUrl: resource.url,
+        line: null,
+        column: null,
       });
     }
 
@@ -81,6 +117,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
 
     const sourceMap = /\/\/[#@]\s*sourceMappingURL=(\S+)/i.exec(body);
     if (sourceMap !== null) {
+      const loc = lineAndColumn(body, sourceMap.index);
       addUnique(findings, {
         category: "source-map-exposure",
         severity: "medium",
@@ -89,11 +126,21 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
         evidence: sourceMap[1],
         redacted: false,
         reveal: null,
+        sourceUrl: resource.url,
+        line: loc.line,
+        column: loc.column,
       });
     }
 
     for (const secret of SECRET_PATTERNS) {
       for (const match of body.matchAll(secret.pattern)) {
+        if (
+          secret.name === "Generic key or token" &&
+          /is required|must be|do not match|enter your|invalid password/i.test(match[0])
+        ) {
+          continue;
+        }
+        const loc = lineAndColumn(body, match.index);
         addUnique(findings, {
           category: "secret-like",
           severity: secret.severity,
@@ -102,7 +149,162 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
           evidence: redact(match[0]),
           redacted: true,
           reveal: match[0],
+          sourceUrl: resource.url,
+          line: loc.line,
+          column: loc.column,
         });
+      }
+    }
+
+    for (const match of body.matchAll(/https?:\/\/(?:localhost|127\.0\.0\.1|staging\.|dev\.|uat\.|internal\.)[^\s"'`<>]{3,120}/gi)) {
+      const loc = lineAndColumn(body, match.index);
+      addUnique(findings, {
+        category: "config-disclosure",
+        severity: "low",
+        title: "Internal or staging URL reference",
+        detail: "A public resource references a localhost, staging, dev, or internal URL.",
+        evidence: match[0],
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: loc.line,
+        column: loc.column,
+      });
+    }
+
+    for (const match of body.matchAll(/https:\/\/[a-f0-9]{16,}@[^\s"'`/]+\.ingest\.sentry\.io\/\d+/gi)) {
+      const loc = lineAndColumn(body, match.index);
+      addUnique(findings, {
+        category: "config-disclosure",
+        severity: "low",
+        title: "Sentry DSN reference",
+        detail: "A public resource exposes a Sentry error-tracking DSN.",
+        evidence: match[0],
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: loc.line,
+        column: loc.column,
+      });
+    }
+
+    for (const match of body.matchAll(/https?:\/\/(?:[a-z0-9.-]+\.s3[.-][a-z0-9.-]*amazonaws\.com|storage\.googleapis\.com\/[a-z0-9._-]+|[a-z0-9-]+\.blob\.core\.windows\.net|[a-z0-9-]+\.firebaseio\.com)[^\s"'`<>]*/gi)) {
+      const loc = lineAndColumn(body, match.index);
+      addUnique(findings, {
+        category: "config-disclosure",
+        severity: "low",
+        title: "Cloud storage or database URL",
+        detail: "A public resource references a cloud storage bucket or Firebase endpoint.",
+        evidence: match[0].slice(0, 160),
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: loc.line,
+        column: loc.column,
+      });
+    }
+
+    for (const match of body.matchAll(/\b(?:enableMockAuth|bypassCaptcha|isTestMode|DEBUG_MODE|REACT_APP_[A-Z0-9_]+|NEXT_PUBLIC_[A-Z0-9_]+|VITE_[A-Z0-9_]+)\s*[:=]\s*(?:true|["'][^"']{2,80}["'])/g)) {
+      const loc = lineAndColumn(body, match.index);
+      addUnique(findings, {
+        category: "config-disclosure",
+        severity: "low",
+        title: "Debug flag or baked environment variable",
+        detail: "A bundle or page contains a debug flag or build-time environment variable.",
+        evidence: match[0].slice(0, 160),
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: loc.line,
+        column: loc.column,
+      });
+    }
+
+    for (const match of body.matchAll(/["'`](\/(?:graphiql|playground|altair|swagger-ui|api-docs|swagger\.json|openapi\.json)(?:[/?#][^"'`\s]*)?)["'`]/gi)) {
+      const loc = lineAndColumn(body, match.index);
+      addUnique(findings, {
+        category: "config-disclosure",
+        severity: "low",
+        title: "API documentation or GraphQL playground path",
+        detail: "A public resource references an API explorer or schema path.",
+        evidence: match[1],
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: loc.line,
+        column: loc.column,
+      });
+    }
+
+    for (const match of body.matchAll(/(?:at Object\.<anonymous>|Traceback \(most recent call last\)|SqlException|PDOException|__webpack_error__)/g)) {
+      const loc = lineAndColumn(body, match.index);
+      addUnique(findings, {
+        category: "config-disclosure",
+        severity: "medium",
+        title: "Stack trace or debug error marker",
+        detail: "A response contains text resembling a server or bundler stack trace.",
+        evidence: match[0],
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: loc.line,
+        column: loc.column,
+      });
+    }
+
+    for (const match of body.matchAll(/\b[a-z0-9._%+-]+@(?:example\.com|test\.com|localhost|mailinator\.com|yopmail\.com)\b/gi)) {
+      const loc = lineAndColumn(body, match.index);
+      addUnique(findings, {
+        category: "comment-leak",
+        severity: "info",
+        title: "Test or placeholder email address",
+        detail: "A public resource contains a test or disposable-domain email address.",
+        evidence: match[0],
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: loc.line,
+        column: loc.column,
+      });
+    }
+
+    for (const match of body.matchAll(/<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["'](https?:\/\/[^"']+)["'][^>]*>/gi)) {
+      const tag = match[0];
+      if (/^<link\b/i.test(tag) && !/rel\s*=\s*["'][^"']*stylesheet/i.test(tag)) continue;
+      if (!/\bintegrity\s*=/i.test(tag)) {
+        const loc = lineAndColumn(body, match.index);
+        addUnique(findings, {
+          category: "security-header",
+          severity: "info",
+          title: "External asset missing Subresource Integrity (SRI)",
+          detail: "An external script or stylesheet tag does not declare an integrity attribute.",
+          evidence: match[1],
+          redacted: false,
+          reveal: null,
+          sourceUrl: resource.url,
+          line: loc.line,
+          column: loc.column,
+        });
+      }
+    }
+
+    if (resource.kind === "css" || /\.css(?:[?#]|$)/i.test(resource.url)) {
+      for (const match of body.matchAll(/\/\*([\s\S]*?)\*\//g)) {
+        if (/internal|todo|fixme|staging|debug|hack/i.test(match[1])) {
+          const loc = lineAndColumn(body, match.index);
+          addUnique(findings, {
+            category: "comment-leak",
+            severity: "info",
+            title: "CSS comment with internal wording",
+            detail: "A stylesheet comment contains a word that may describe an internal detail.",
+            evidence: match[1].trim().slice(0, 200),
+            redacted: false,
+            reveal: null,
+            sourceUrl: resource.url,
+            line: loc.line,
+            column: loc.column,
+          });
+        }
       }
     }
 
@@ -120,6 +322,9 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
             evidence: resource.url,
             redacted: false,
             reveal: null,
+            sourceUrl: resource.url,
+            line: 1,
+            column: 1,
           });
         }
       } catch {
@@ -129,6 +334,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
 
     for (const match of body.matchAll(/<!--([\s\S]*?)-->/g)) {
       if (/internal|todo|fixme|staging|debug/i.test(match[1])) {
+        const loc = lineAndColumn(body, match.index);
         addUnique(findings, {
           category: "comment-leak",
           severity: "info",
@@ -137,6 +343,9 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
           evidence: match[1].trim().slice(0, 200),
           redacted: false,
           reveal: null,
+          sourceUrl: resource.url,
+          line: loc.line,
+          column: loc.column,
         });
       }
     }
@@ -234,6 +443,25 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
         redacted: false,
         reveal: null,
       });
+    }
+
+    const setCookie = lowerHeaders["set-cookie"];
+    if (setCookie !== undefined && setCookie.trim() !== "") {
+      const missingFlags: string[] = [];
+      if (!/\bhttponly\b/i.test(setCookie)) missingFlags.push("HttpOnly");
+      if (!/\bsecure\b/i.test(setCookie)) missingFlags.push("Secure");
+      if (!/\bsamesite\b/i.test(setCookie)) missingFlags.push("SameSite");
+      if (missingFlags.length > 0) {
+        addUnique(findings, {
+          category: "security-header",
+          severity: "low",
+          title: "Cookie missing security attributes",
+          detail: `Set-Cookie header is missing: ${missingFlags.join(", ")}.`,
+          evidence: `set-cookie: ${setCookie.split(";")[0]?.slice(0, 100) ?? "(cookie)"}`,
+          redacted: false,
+          reveal: null,
+        });
+      }
     }
   }
 

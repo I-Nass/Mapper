@@ -13,6 +13,7 @@ export interface UnpackedSourceMap {
   sources: string[];
   components: string[];
   routes: string[];
+  sourceSnippets?: Array<{ path: string; content: string }>;
 }
 
 function cleanSourcePath(raw: string): string {
@@ -86,9 +87,15 @@ export function parseSourceMap(raw: string, mapUrl: string): UnpackedSourceMap |
     }
   }
 
+  const sourceSnippets: Array<{ path: string; content: string }> = [];
   if (Array.isArray(mapObj.sourcesContent)) {
-    for (const content of mapObj.sourcesContent.slice(0, 30)) {
+    for (let i = 0; i < Math.min(mapObj.sourcesContent.length, 30); i++) {
+      const content = mapObj.sourcesContent[i];
       if (typeof content !== "string") continue;
+      const rawPath = typeof mapObj.sources[i] === "string" ? cleanSourcePath(mapObj.sources[i] as string) : `source-${i}.js`;
+      if (!rawPath.includes("node_modules/")) {
+        sourceSnippets.push({ path: rawPath, content: content.slice(0, 128 * 1024) });
+      }
       const js = parseJs(content);
       for (const candidate of selectRouteCandidates(js.routeLikeStrings)) {
         routeCandidates.push(candidate);
@@ -101,5 +108,6 @@ export function parseSourceMap(raw: string, mapUrl: string): UnpackedSourceMap |
     sources: [...new Set(sources)],
     components: [...components],
     routes: [...new Set(routeCandidates)],
+    sourceSnippets,
   };
 }

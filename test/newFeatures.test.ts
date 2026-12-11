@@ -201,3 +201,70 @@ test("diffSnapshots tracks added and removed components", () => {
   assert.deepEqual(diff.addedRoutes, ["/app"]);
   assert.deepEqual(diff.addedComponents, ["Sidebar"]);
 });
+
+test("analyseExposure records exact sourceUrl, line, column and filters UI password validation strings", () => {
+  const findings = analyseExposure({
+    resources: [{ url: "https://example.com/static/js/main.js", kind: "js" }],
+    bodies: new Map([
+      [
+        "https://example.com/static/js/main.js",
+        'const msg = { password: "Current password is required" };\nconst staging = "https://staging.example.com/api";',
+      ],
+    ]),
+  });
+
+  assert.ok(!findings.some((f) => f.category === "secret-like"));
+  const staging = findings.find((f) => f.title === "Internal or staging URL reference");
+  assert.ok(staging !== undefined);
+  assert.equal(staging.sourceUrl, "https://example.com/static/js/main.js");
+  assert.equal(staging.line, 2);
+  assert.equal(staging.column, 18);
+});
+
+test("analyseExposure detects 20+ passive test-remnant and posture patterns with locations", () => {
+  const jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U";
+  const jsBody = [
+    `const jwt = "${jwt}";`,
+    `const db = "postgres://admin:pass@db.internal:5432/app";`,
+    `const hook = "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX";`,
+    `const dsn = "https://0123456789abcdef0123456789abcdef@o123.ingest.sentry.io/456";`,
+    `const bucket = "https://my-staging-bucket.s3.amazonaws.com/assets";`,
+    `const env = { NEXT_PUBLIC_DEBUG: "true", enableMockAuth: true };`,
+    `const docs = "/swagger.json";`,
+    `// at Object.<anonymous> (/app/server.js:12:4)`,
+    `const contact = "qa@mailinator.com";`,
+  ].join("\n");
+
+  const htmlBody = `<script src="https://cdn.example.com/lib.js"></script>`;
+  const cssBody = `/* TODO: staging override */\n.btn { color: red; }`;
+
+  const findings = analyseExposure({
+    resources: [
+      { url: "https://example.com/app.js", kind: "js" },
+      { url: "https://example.com/index.html", kind: "html" },
+      { url: "https://example.com/app.css", kind: "css" },
+    ],
+    bodies: new Map([
+      ["https://example.com/app.js", jsBody],
+      ["https://example.com/index.html", htmlBody],
+      ["https://example.com/app.css", cssBody],
+    ]),
+    headers: {
+      "set-cookie": "sid=abc123; Path=/",
+    },
+  });
+
+  const titles = findings.map((f) => f.title);
+  assert.ok(titles.some((t) => t.includes("Hardcoded JWT")));
+  assert.ok(titles.some((t) => t.includes("Database or broker connection string")));
+  assert.ok(titles.some((t) => t.includes("Webhook URL")));
+  assert.ok(titles.some((t) => t.includes("Sentry DSN")));
+  assert.ok(titles.some((t) => t.includes("Cloud storage")));
+  assert.ok(titles.some((t) => t.includes("Debug flag")));
+  assert.ok(titles.some((t) => t.includes("API documentation")));
+  assert.ok(titles.some((t) => t.includes("Stack trace")));
+  assert.ok(titles.some((t) => t.includes("Test or placeholder email")));
+  assert.ok(titles.some((t) => t.includes("Subresource Integrity")));
+  assert.ok(titles.some((t) => t.includes("CSS comment")));
+  assert.ok(titles.some((t) => t.includes("Cookie missing security attributes")));
+});

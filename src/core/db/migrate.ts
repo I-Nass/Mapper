@@ -27,6 +27,7 @@ const FILES: readonly string[] = [
   "0003_recon_artifacts.sql",
   "0004_finding_reveal.sql",
   "0005_finding_triage.sql",
+  "0006_finding_location.sql",
 ];
 
 export const MIGRATIONS: readonly Migration[] = FILES.map((file, index) => ({

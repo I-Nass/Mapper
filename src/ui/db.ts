@@ -5,6 +5,7 @@ import sql0002 from "../core/db/migrations/0002_local_scope.sql?raw";
 import sql0003 from "../core/db/migrations/0003_recon_artifacts.sql?raw";
 import sql0004 from "../core/db/migrations/0004_finding_reveal.sql?raw";
 import sql0005 from "../core/db/migrations/0005_finding_triage.sql?raw";
+import sql0006 from "../core/db/migrations/0006_finding_location.sql?raw";
 
 const MIGRATIONS: readonly { version: number; name: string; sql: string }[] = [
   { version: 1, name: "0001_initial", sql: sql0001 },
@@ -12,6 +13,7 @@ const MIGRATIONS: readonly { version: number; name: string; sql: string }[] = [
   { version: 3, name: "0003_recon_artifacts", sql: sql0003 },
   { version: 4, name: "0004_finding_reveal", sql: sql0004 },
   { version: 5, name: "0005_finding_triage", sql: sql0005 },
+  { version: 6, name: "0006_finding_location", sql: sql0006 },
 ];
 
 let databasePromise: Promise<Database> | null = null;

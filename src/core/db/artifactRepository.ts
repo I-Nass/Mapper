@@ -43,6 +43,9 @@ export interface StoredFinding {
   redacted: boolean;
   reveal: string | null;
   status?: FindingStatus;
+  source_url?: string | null;
+  line?: number | null;
+  column_num?: number | null;
 }
 
 export interface SessionArtifacts {
@@ -106,8 +109,8 @@ export async function saveArtifacts(
 
   for (const finding of result.findings) {
     await db.query(
-      `insert into finding (session_id, category, severity, title, detail, evidence, redacted, reveal)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      `insert into finding (session_id, category, severity, title, detail, evidence, redacted, reveal, source_url, line, column_num)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [
         sessionId,
         finding.category,
@@ -117,6 +120,9 @@ export async function saveArtifacts(
         finding.evidence,
         finding.redacted,
         finding.reveal,
+        finding.sourceUrl ?? null,
+        finding.line ?? null,
+        finding.column ?? null,
       ],
     );
   }
@@ -147,7 +153,7 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
     [sessionId],
   );
   const findings = await db.query<StoredFinding>(
-    `select finding_id, category, severity, title, detail, evidence, redacted, reveal, status
+    `select finding_id, category, severity, title, detail, evidence, redacted, reveal, status, source_url, line, column_num
        from finding where session_id = $1 order by severity desc, title asc`,
     [sessionId],
   );

@@ -311,7 +311,9 @@ function FindingsBody({
 }) {
   const [severityFilter, setSeverityFilter] = useState<"all" | "high" | "medium" | "low" | "info">("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [locationFilter, setLocationFilter] = useState<string>("");
   const [statuses, setStatuses] = useState<Record<string, FindingStatus>>({});
+  const [inspectFinding, setInspectFinding] = useState<DiscoveredFinding | null>(null);
 
   const baseFindings: DiscoveredFinding[] =
     crawl !== null && crawl.findings.length > 0
@@ -327,13 +329,18 @@ function FindingsBody({
   );
 
   const filtered = useMemo(
-    () =>
-      baseFindings.filter((f) => {
+    () => {
+      const q = locationFilter.trim().toLowerCase();
+      return baseFindings.filter((f) => {
         if (severityFilter !== "all" && f.severity !== severityFilter) return false;
         if (categoryFilter !== "all" && f.category !== categoryFilter) return false;
+        if (q !== "" && !(f.sourceUrl ?? "").toLowerCase().includes(q) && !f.title.toLowerCase().includes(q)) {
+          return false;
+        }
         return true;
-      }),
-    [baseFindings, severityFilter, categoryFilter],
+      });
+    },
+    [baseFindings, severityFilter, categoryFilter, locationFilter],
   );
 
   async function handleTriage(finding: DiscoveredFinding, nextStatus: FindingStatus): Promise<void> {
@@ -364,6 +371,9 @@ function FindingsBody({
           title: f.title,
           evidence: f.evidence,
           redacted: f.redacted,
+          sourceUrl: f.sourceUrl,
+          line: f.line,
+          column: f.column,
         })),
       },
     });
@@ -410,10 +420,46 @@ function FindingsBody({
             ))}
           </select>
         </label>
+        <input
+          type="search"
+          className="endpoint-search"
+          aria-label="Filter findings by file URL or title"
+          placeholder="Filter by file URL or title…"
+          value={locationFilter}
+          onChange={(e) => setLocationFilter(e.target.value)}
+        />
         <button type="button" className="button button-secondary" onClick={handleExportSarif}>
           Export SARIF
         </button>
       </div>
+
+      {inspectFinding !== null ? (
+        <div className="resource-preview-drawer">
+          <div className="visual-pane-header">
+            <strong className="cell-url">
+              Source: {inspectFinding.sourceUrl ?? "Unknown"}
+              {inspectFinding.line ? ` (line ${inspectFinding.line}${inspectFinding.column ? `, col ${inspectFinding.column}` : ""})` : ""}
+            </strong>
+            <button type="button" className="button button-secondary" onClick={() => setInspectFinding(null)}>
+              Close
+            </button>
+          </div>
+          <pre className="code-preview">
+            {(() => {
+              const body = inspectFinding.sourceUrl ? crawl?.bodies?.[inspectFinding.sourceUrl] : undefined;
+              if (!body) return "File body not retained in memory for this resource.";
+              if (!inspectFinding.line) return body.slice(0, 4000);
+              const lines = body.split("\n");
+              const start = Math.max(0, inspectFinding.line - 4);
+              const end = Math.min(lines.length, inspectFinding.line + 4);
+              return lines
+                .slice(start, end)
+                .map((l, idx) => `${start + idx + 1}: ${l.slice(0, 240)}`)
+                .join("\n");
+            })()}
+          </pre>
+        </div>
+      ) : null}
 
       {filtered.length > 0 ? (
         <ul className="result-list">
@@ -439,6 +485,24 @@ function FindingsBody({
                   </label>
                 </div>
                 <p className="panel-note">{finding.detail}</p>
+                {finding.sourceUrl ? (
+                  <p className="panel-note">
+                    Location: <a className="cell-url" href={finding.sourceUrl} target="_blank" rel="noreferrer">{finding.sourceUrl}</a>
+                    {finding.line !== null && finding.line !== undefined
+                      ? ` · line ${finding.line}${finding.column ? `, col ${finding.column}` : ""}`
+                      : ""}{" "}
+                    <CopyButton label="Copy URL" value={finding.sourceUrl} />{" "}
+                    {crawl?.bodies?.[finding.sourceUrl] ? (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => setInspectFinding(finding)}
+                      >
+                        Inspect context
+                      </button>
+                    ) : null}
+                  </p>
+                ) : null}
                 <FindingEvidence finding={finding} />
               </li>
             );
