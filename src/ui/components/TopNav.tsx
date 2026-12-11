@@ -2,10 +2,12 @@ import { ScopeChip, chipLabel } from "./ScopeChip.tsx";
 import type { SessionView } from "../session.ts";
 
 export type TabId =
+  | "overview"
   | "new"
   | "structure"
   | "visual"
   | "resources"
+  | "endpoints"
   | "technology"
   | "design"
   | "findings"
@@ -14,10 +16,12 @@ export type TabId =
   | "help";
 
 const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
+  { id: "overview", label: "Overview" },
   { id: "new", label: "New scan" },
   { id: "structure", label: "Structure" },
   { id: "visual", label: "Visual" },
   { id: "resources", label: "Resources" },
+  { id: "endpoints", label: "Endpoints" },
   { id: "technology", label: "Technology" },
   { id: "design", label: "Design" },
   { id: "findings", label: "Findings" },

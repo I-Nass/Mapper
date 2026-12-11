@@ -5,6 +5,7 @@
  * session. A diff compares two snapshots of the same target.
  */
 
+import { detectTechnologies } from "../technology/detect.ts";
 import { loadSessionArtifacts } from "./artifactRepository.ts";
 import type { Database } from "./migrate.ts";
 
@@ -13,6 +14,7 @@ export interface SnapshotArtifactSet {
   resources: string[];
   technologies: string[];
   findings: string[];
+  components?: string[];
 }
 
 export interface SnapshotDiff {
@@ -24,6 +26,8 @@ export interface SnapshotDiff {
   removedTechnologies: string[];
   addedFindings: string[];
   removedFindings: string[];
+  addedComponents: string[];
+  removedComponents: string[];
 }
 
 export interface SnapshotRow {
@@ -49,16 +53,22 @@ export function diffSnapshots(before: SnapshotArtifactSet, after: SnapshotArtifa
     removedTechnologies: difference(before.technologies, after.technologies),
     addedFindings: difference(after.findings, before.findings),
     removedFindings: difference(before.findings, after.findings),
+    addedComponents: difference(after.components ?? [], before.components ?? []),
+    removedComponents: difference(before.components ?? [], after.components ?? []),
   };
 }
 
 export async function saveArtifactSnapshot(db: Database, sessionId: string): Promise<SnapshotRow> {
   const artifacts = await loadSessionArtifacts(db, sessionId);
+  const techs = detectTechnologies({
+    resources: artifacts.resources.map((r) => ({ url: r.url })),
+  });
   const reference: SnapshotArtifactSet = {
     routes: [...new Set(artifacts.routes.map((route) => route.path))].sort(),
     resources: [...new Set(artifacts.resources.map((resource) => resource.url))].sort(),
-    technologies: [],
+    technologies: [...new Set(techs.map((t) => t.name))].sort(),
     findings: [...new Set(artifacts.findings.map((finding) => finding.title))].sort(),
+    components: [...new Set(artifacts.components.map((c) => c.name))].sort(),
   };
 
   const result = await db.query<SnapshotRow>(

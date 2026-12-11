@@ -30,6 +30,21 @@ export function TargetForm({ onStart }: TargetFormProps) {
   const [cookieValue, setCookieValue] = useState("");
   const [mode, setMode] = useState<DiscoveryMode>(DEFAULT_MODE);
   const [depth, setDepth] = useState<number>(presetOf(DEFAULT_MODE).depth);
+  const [maxPages, setMaxPages] = useState<number>(40);
+  const [limiterPerMinute, setLimiterPerMinute] = useState<number>(60);
+  const [sameOriginOnly, setSameOriginOnly] = useState<boolean>(true);
+  const [includeRobotsAndSitemap, setIncludeRobotsAndSitemap] = useState<boolean>(true);
+  const [includePathsText, setIncludePathsText] = useState<string>("");
+  const [excludePathsText, setExcludePathsText] = useState<string>("");
+  const [extraHeaders, setExtraHeaders] = useState<Array<{ name: string; value: string }>>([]);
+  const [extraCookies, setExtraCookies] = useState<Array<{ name: string; value: string }>>([]);
+  const [loginFlowEnabled, setLoginFlowEnabled] = useState<boolean>(false);
+  const [loginUrl, setLoginUrl] = useState<string>("");
+  const [usernameSelector, setUsernameSelector] = useState<string>("input[name='email']");
+  const [passwordSelector, setPasswordSelector] = useState<string>("input[name='password']");
+  const [submitSelector, setSubmitSelector] = useState<string>("button[type='submit']");
+  const [loginUsername, setLoginUsername] = useState<string>("");
+  const [loginPassword, setLoginPassword] = useState<string>("");
 
   const classification = classifyInput(url);
 
@@ -74,16 +89,64 @@ export function TargetForm({ onStart }: TargetFormProps) {
 
     setBlocked(null);
     const auth: ScanAuth = {};
+    const mergedHeaders: Record<string, string> = {};
     if (authHeader.trim() !== "") {
-      auth.headers = { authorization: authHeader.trim() };
+      mergedHeaders.authorization = authHeader.trim();
     }
+    for (const row of extraHeaders) {
+      if (row.name.trim() !== "" && row.value.trim() !== "") {
+        mergedHeaders[row.name.trim().toLowerCase()] = row.value.trim();
+      }
+    }
+    if (Object.keys(mergedHeaders).length > 0) {
+      auth.headers = mergedHeaders;
+    }
+
+    const mergedCookies: Array<{ name: string; value: string }> = [];
     if (cookieName.trim() !== "" && cookieValue.trim() !== "") {
-      auth.cookies = [{ name: cookieName.trim(), value: cookieValue.trim() }];
+      mergedCookies.push({ name: cookieName.trim(), value: cookieValue.trim() });
     }
+    for (const row of extraCookies) {
+      if (row.name.trim() !== "" && row.value.trim() !== "") {
+        mergedCookies.push({ name: row.name.trim(), value: row.value.trim() });
+      }
+    }
+    if (mergedCookies.length > 0) {
+      auth.cookies = mergedCookies;
+    }
+
+    const splitGlobs = (raw: string): string[] | undefined => {
+      const list = raw
+        .split(/[\n,]/)
+        .map((s) => s.trim())
+        .filter((s) => s !== "");
+      return list.length > 0 ? list : undefined;
+    };
+
     onStart(
       sessionFromRecord(decision.record, new Date(), enabledAt),
       auth.headers === undefined && auth.cookies === undefined ? undefined : auth,
-      { mode, maxDepth: depth },
+      {
+        mode,
+        maxDepth: depth,
+        maxPages,
+        limiterPerMinute,
+        sameOriginOnly,
+        includeRobotsAndSitemap,
+        includePaths: splitGlobs(includePathsText),
+        excludePaths: splitGlobs(excludePathsText),
+        loginFlow:
+          loginFlowEnabled && loginUrl.trim() !== "" && loginUsername.trim() !== ""
+            ? {
+                loginUrl: loginUrl.trim(),
+                usernameSelector: usernameSelector.trim() || "input[name='email']",
+                passwordSelector: passwordSelector.trim() || "input[name='password']",
+                submitSelector: submitSelector.trim() || "button[type='submit']",
+                username: loginUsername,
+                password: loginPassword,
+              }
+            : undefined,
+      },
     );
   }
 
@@ -172,6 +235,68 @@ export function TargetForm({ onStart }: TargetFormProps) {
             Direct follows the start route and its links. The JavaScript modes also queue eligible
             routes found in bundles. Deep adds a headless browser render on a small number of pages.
           </p>
+
+          <details className="advanced-section">
+            <summary>Crawl budget & path scope globs</summary>
+            <div className="auth-cookie-row">
+              <div>
+                <label htmlFor="max-pages">Max pages</label>
+                <input
+                  id="max-pages"
+                  type="number"
+                  min={1}
+                  max={250}
+                  value={maxPages}
+                  onChange={(e) => setMaxPages(Math.max(1, Math.min(250, Number(e.target.value) || 40)))}
+                />
+              </div>
+              <div>
+                <label htmlFor="rate-limit">Requests / minute</label>
+                <input
+                  id="rate-limit"
+                  type="number"
+                  min={1}
+                  max={300}
+                  value={limiterPerMinute}
+                  onChange={(e) => setLimiterPerMinute(Math.max(1, Math.min(300, Number(e.target.value) || 60)))}
+                />
+              </div>
+            </div>
+            <div className="field-check">
+              <input
+                id="same-origin-toggle"
+                type="checkbox"
+                checked={sameOriginOnly}
+                onChange={(e) => setSameOriginOnly(e.target.checked)}
+              />
+              <label htmlFor="same-origin-toggle">Stay on same origin only</label>
+            </div>
+            <div className="field-check">
+              <input
+                id="robots-sitemap-toggle"
+                type="checkbox"
+                checked={includeRobotsAndSitemap}
+                onChange={(e) => setIncludeRobotsAndSitemap(e.target.checked)}
+              />
+              <label htmlFor="robots-sitemap-toggle">Fetch robots.txt and sitemap.xml</label>
+            </div>
+            <label htmlFor="include-globs">Include path globs (comma or newline separated)</label>
+            <input
+              id="include-globs"
+              type="text"
+              value={includePathsText}
+              onChange={(e) => setIncludePathsText(e.target.value)}
+              placeholder="/app/*, /dashboard/*"
+            />
+            <label htmlFor="exclude-globs">Exclude path globs (comma or newline separated)</label>
+            <input
+              id="exclude-globs"
+              type="text"
+              value={excludePathsText}
+              onChange={(e) => setExcludePathsText(e.target.value)}
+              placeholder="/logout, /static/*"
+            />
+          </details>
         </fieldset>
 
         <fieldset className="field auth-field">
@@ -208,6 +333,160 @@ export function TargetForm({ onStart }: TargetFormProps) {
               />
             </div>
           </div>
+          <details className="advanced-section">
+            <summary>Additional headers, cookies & Playwright login flow</summary>
+            <div className="table-actions">
+              <strong>Custom headers ({extraHeaders.length})</strong>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setExtraHeaders((rows) => [...rows, { name: "", value: "" }])}
+              >
+                Add header
+              </button>
+            </div>
+            {extraHeaders.map((row, idx) => (
+              <div className="auth-cookie-row" key={idx}>
+                <input
+                  type="text"
+                  aria-label={`Header ${idx + 1} name`}
+                  placeholder="X-Custom-Header"
+                  value={row.name}
+                  onChange={(e) =>
+                    setExtraHeaders((rows) => rows.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r)))
+                  }
+                />
+                <input
+                  type="password"
+                  aria-label={`Header ${idx + 1} value`}
+                  placeholder="Value"
+                  value={row.value}
+                  onChange={(e) =>
+                    setExtraHeaders((rows) => rows.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)))
+                  }
+                />
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => setExtraHeaders((rows) => rows.filter((_, i) => i !== idx))}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+
+            <div className="table-actions">
+              <strong>Additional cookies ({extraCookies.length})</strong>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setExtraCookies((rows) => [...rows, { name: "", value: "" }])}
+              >
+                Add cookie
+              </button>
+            </div>
+            {extraCookies.map((row, idx) => (
+              <div className="auth-cookie-row" key={idx}>
+                <input
+                  type="text"
+                  aria-label={`Cookie ${idx + 1} name`}
+                  placeholder="cookie_name"
+                  value={row.name}
+                  onChange={(e) =>
+                    setExtraCookies((rows) => rows.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r)))
+                  }
+                />
+                <input
+                  type="password"
+                  aria-label={`Cookie ${idx + 1} value`}
+                  placeholder="Value"
+                  value={row.value}
+                  onChange={(e) =>
+                    setExtraCookies((rows) => rows.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)))
+                  }
+                />
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => setExtraCookies((rows) => rows.filter((_, i) => i !== idx))}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+
+            <div className="field-check">
+              <input
+                id="login-flow-toggle"
+                type="checkbox"
+                checked={loginFlowEnabled}
+                onChange={(e) => setLoginFlowEnabled(e.target.checked)}
+              />
+              <label htmlFor="login-flow-toggle">Enable Playwright login-flow profile (Deep mode)</label>
+            </div>
+            {loginFlowEnabled ? (
+              <div className="login-flow-box">
+                <label htmlFor="login-url">Login URL</label>
+                <input
+                  id="login-url"
+                  type="url"
+                  value={loginUrl}
+                  onChange={(e) => setLoginUrl(e.target.value)}
+                  placeholder="https://example.com/login"
+                />
+                <div className="auth-cookie-row">
+                  <div>
+                    <label htmlFor="login-user-sel">Username selector</label>
+                    <input
+                      id="login-user-sel"
+                      type="text"
+                      value={usernameSelector}
+                      onChange={(e) => setUsernameSelector(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="login-pass-sel">Password selector</label>
+                    <input
+                      id="login-pass-sel"
+                      type="text"
+                      value={passwordSelector}
+                      onChange={(e) => setPasswordSelector(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <label htmlFor="login-submit-sel">Submit selector</label>
+                <input
+                  id="login-submit-sel"
+                  type="text"
+                  value={submitSelector}
+                  onChange={(e) => setSubmitSelector(e.target.value)}
+                />
+                <div className="auth-cookie-row">
+                  <div>
+                    <label htmlFor="login-username">Username</label>
+                    <input
+                      id="login-username"
+                      type="text"
+                      autoComplete="off"
+                      value={loginUsername}
+                      onChange={(e) => setLoginUsername(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="login-password">Password</label>
+                    <input
+                      id="login-password"
+                      type="password"
+                      autoComplete="off"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </details>
+
           <p className="field-hint">
             Mapper keeps this value in memory for this scan only. It does not save it in the database,
             the decisions or the report. Use only an account and session that you are authorized to use.

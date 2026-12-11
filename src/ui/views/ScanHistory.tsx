@@ -1,20 +1,89 @@
+import { useMemo, useState } from "react";
+
 import { ScopeChip } from "../components/ScopeChip.tsx";
 import { formatTime, toHistoryRows, type SessionView } from "../session.ts";
 
 interface ScanHistoryProps {
   sessions: readonly SessionView[];
   onOpen: (session: SessionView) => void;
+  onDelete?: (sessionId: string) => void;
+  onCompare?: (beforeId: string, afterId: string) => void;
 }
 
-export function ScanHistory({ sessions, onOpen }: ScanHistoryProps) {
-  const rows = toHistoryRows(sessions);
+export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHistoryProps) {
+  const [query, setQuery] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [archived, setArchived] = useState<string[]>([]);
+  const [showArchived, setShowArchived] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const allRows = toHistoryRows(sessions);
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return allRows.filter((row) => {
+      if (!showArchived && archived.includes(row.sessionId)) return false;
+      if (q !== "" && !row.targetUrl.toLowerCase().includes(q) && !row.reason.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (dateFrom !== "" && row.startedAt.slice(0, 10) < dateFrom) return false;
+      if (dateTo !== "" && row.startedAt.slice(0, 10) > dateTo) return false;
+      return true;
+    });
+  }, [allRows, query, dateFrom, dateTo, archived, showArchived]);
+
+  function toggleSelect(sessionId: string): void {
+    setSelectedIds((prev) => {
+      if (prev.includes(sessionId)) return prev.filter((id) => id !== sessionId);
+      if (prev.length >= 2) return [prev[1], sessionId];
+      return [...prev, sessionId];
+    });
+  }
 
   return (
-    <section className="panel" aria-labelledby="history-title">
+    <section className="panel panel-wide" aria-labelledby="history-title">
       <h1 id="history-title">Scan History</h1>
       <p className="panel-note">
         Each row keeps the scope values that the session started with.
       </p>
+
+      {allRows.length > 0 ? (
+        <div className="endpoint-controls">
+          <input
+            type="search"
+            className="endpoint-search"
+            aria-label="Search sessions by target URL or reason"
+            placeholder="Filter by target URL…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <label>
+            From{" "}
+            <input type="date" aria-label="From date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+          </label>
+          <label>
+            To{" "}
+            <input type="date" aria-label="To date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+          </label>
+          <label className="structure-filter">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.target.checked)}
+            />
+            Show archived ({archived.length})
+          </label>
+          {onCompare && selectedIds.length === 2 ? (
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => onCompare(selectedIds[0], selectedIds[1])}
+            >
+              Compare selected (2)
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {rows.length === 0 ? (
         <p className="empty-state">No sessions yet.</p>
@@ -24,19 +93,32 @@ export function ScanHistory({ sessions, onOpen }: ScanHistoryProps) {
             <caption className="visually-hidden">Started sessions and their local scope values</caption>
             <thead>
               <tr>
+                {onCompare ? <th scope="col">Diff</th> : null}
                 <th scope="col">Time</th>
                 <th scope="col">Target</th>
                 <th scope="col">Local scope</th>
                 <th scope="col">Reason</th>
                 <th scope="col">Policy</th>
                 <th scope="col">Open</th>
+                <th scope="col">Manage</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => {
                 const entry = sessions.find((item) => item.sessionId === row.sessionId);
+                const isArchived = archived.includes(row.sessionId);
                 return (
                   <tr key={row.sessionId}>
+                    {onCompare ? (
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${row.targetUrl} for comparison`}
+                          checked={selectedIds.includes(row.sessionId)}
+                          onChange={() => toggleSelect(row.sessionId)}
+                        />
+                      </td>
+                    ) : null}
                     <td>{formatTime(row.startedAt)}</td>
                     <td className="cell-url">{row.targetUrl}</td>
                     <td>
@@ -56,6 +138,32 @@ export function ScanHistory({ sessions, onOpen }: ScanHistoryProps) {
                         >
                           Open
                         </button>
+                      ) : null}
+                    </td>
+                    <td className="history-actions">
+                      <button
+                        type="button"
+                        className="link-button"
+                        onClick={() =>
+                          setArchived((prev) =>
+                            isArchived ? prev.filter((id) => id !== row.sessionId) : [...prev, row.sessionId],
+                          )
+                        }
+                      >
+                        {isArchived ? "Unarchive" : "Archive"}
+                      </button>
+                      {onDelete ? (
+                        <>
+                          {" · "}
+                          <button
+                            type="button"
+                            className="link-button"
+                            onClick={() => onDelete(row.sessionId)}
+                            aria-label={`Delete session for ${row.targetUrl}`}
+                          >
+                            Delete
+                          </button>
+                        </>
                       ) : null}
                     </td>
                   </tr>

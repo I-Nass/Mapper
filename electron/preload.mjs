@@ -3,6 +3,13 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld("electronAPI", {
   scanPage: (payload) => ipcRenderer.invoke("mapper:scan", payload),
   crawl: (payload) => ipcRenderer.invoke("mapper:crawl", payload),
+  startCrawl: (payload) => ipcRenderer.invoke("mapper:crawl-start", payload),
+  cancelCrawl: (crawlId) => ipcRenderer.invoke("mapper:crawl-cancel", crawlId),
+  onCrawlProgress: (listener) => {
+    const handler = (_event, data) => listener(data);
+    ipcRenderer.on("mapper:crawl-progress", handler);
+    return () => ipcRenderer.removeListener("mapper:crawl-progress", handler);
+  },
   fetchRoute: (payload) => ipcRenderer.invoke("mapper:fetch-route", payload),
   setPreviewNetworkLock: (on) => ipcRenderer.invoke("mapper:preview-lock", on),
 });

@@ -1,0 +1,239 @@
+import { useMemo } from "react";
+
+import type { CrawlProgress, CrawlResult } from "../../core/discovery/crawler.ts";
+import { scoreArc } from "../../core/visual/arc.ts";
+import { ScopeChip } from "../components/ScopeChip.tsx";
+import type { TabId } from "../components/TopNav.tsx";
+import { getDatabaseRecoveryWarning } from "../db.ts";
+import type { ScanResult } from "../scanBrowser.ts";
+import { formatTime, type SessionView } from "../session.ts";
+
+interface OverviewProps {
+  session: SessionView | null;
+  sessions: readonly SessionView[];
+  result: ScanResult | null;
+  crawl: CrawlResult | null;
+  scanning: boolean;
+  progress: CrawlProgress | null;
+  onCancel: () => void;
+  onRerunLast: () => void;
+  onNavigate: (tab: TabId) => void;
+  onOpenSession: (session: SessionView) => void;
+}
+
+export function Overview({
+  session,
+  sessions,
+  result,
+  crawl,
+  scanning,
+  progress,
+  onCancel,
+  onRerunLast,
+  onNavigate,
+  onOpenSession,
+}: OverviewProps) {
+  const recent = [...sessions].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 5);
+  const findings = crawl?.findings ?? [];
+  const highFindings = findings.filter((f) => f.severity === "high" || f.severity === "medium");
+  const routesCount = crawl?.routes.length ?? result?.links.length ?? 0;
+  const resourcesCount = crawl?.resources.length ?? result?.resources.length ?? 0;
+  const endpointsCount = crawl?.endpoints?.length ?? 0;
+  const sourceMapsCount = crawl?.sourceMaps?.length ?? 0;
+  const dbWarning = getDatabaseRecoveryWarning();
+
+  const avgArc = useMemo(() => {
+    if (crawl === null || crawl.pages.length === 0) return null;
+    const bodies = crawl.bodies ?? {};
+    const hasCss = crawl.resources.some((r) => r.kind === "css");
+    const assets = crawl.resources.filter((r) => r.kind === "image").length;
+    const scores = crawl.pages.map((page) => {
+      const html = bodies[page.url] ?? "";
+      const arc = scoreArc({
+        hasHtml: html.trim() !== "" || page.status > 0,
+        textLines: Math.min(20, Math.floor(html.length / 400)),
+        hasCss,
+        assets,
+        observed: page.status > 0,
+        routeKnown: true,
+      });
+      return (arc.structural + arc.visual + arc.resource + arc.route) / 4;
+    });
+    const avg = scores.reduce((sum, v) => sum + v, 0) / scores.length;
+    return Math.round(avg * 100);
+  }, [crawl]);
+
+  const renderingCounts = useMemo(() => {
+    const counts = { csr: 0, ssr: 0, hybrid: 0, unknown: 0 };
+    const routes = crawl?.rendering?.routes ?? {};
+    for (const entry of Object.values(routes)) {
+      if (entry.model === "csr") counts.csr += 1;
+      else if (entry.model === "ssr") counts.ssr += 1;
+      else if (entry.model === "hybrid") counts.hybrid += 1;
+      else counts.unknown += 1;
+    }
+    return counts;
+  }, [crawl]);
+
+  const topFinding = useMemo(() => {
+    const order = { high: 4, medium: 3, low: 2, info: 1 } as const;
+    return [...findings].sort((a, b) => order[b.severity] - order[a.severity])[0] ?? null;
+  }, [findings]);
+
+  return (
+    <section className="panel panel-wide" aria-labelledby="overview-title">
+      <div className="view-header">
+        <h1 id="overview-title">Overview</h1>
+        <ScopeChip session={session} />
+      </div>
+
+      {dbWarning !== null ? (
+        <div className="blocked-message" role="alert">
+          <strong>Database recovery warning</strong>
+          <p>{dbWarning}</p>
+        </div>
+      ) : null}
+
+      {session === null ? (
+        <div className="overview-empty">
+          <p className="panel-note">
+            No active reconnaissance session. Start a new scan to map routes, resources, endpoints, and exposures.
+          </p>
+          <div className="form-actions">
+            <button type="button" className="button button-primary" onClick={() => onNavigate("new")}>
+              New scan
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => onNavigate("help")}>
+              Help
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className="panel-note">
+            Target <strong>{session.targetUrl}</strong> · Started {formatTime(session.startedAt)} · Address class:{" "}
+            {session.addressClass}
+            {crawl?.rendering ? ` · Rendering: ${crawl.rendering.summary.model}` : ""}
+            {crawl?.cancelled ? " · Cancelled (partial results)" : ""}
+          </p>
+
+          <div className="form-actions" role="group" aria-label="Quick actions">
+            <button type="button" className="button button-secondary" onClick={onRerunLast} disabled={scanning}>
+              Re-run last scan
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => onNavigate("reports")}>
+              Export report
+            </button>
+            {topFinding !== null ? (
+              <button type="button" className="button button-secondary" onClick={() => onNavigate("findings")}>
+                Jump to highest finding ({topFinding.severity})
+              </button>
+            ) : null}
+          </div>
+
+          {scanning ? (
+            <div className="progress-banner" role="status" aria-live="polite">
+              <div>
+                <strong>Crawl in progress</strong>
+                <p className="panel-note">
+                  {progress
+                    ? `${progress.pagesCrawled} pages crawled · ${progress.queueSize} queued · ${progress.routesFound} routes · ${progress.resourcesFound} resources`
+                    : "Starting guarded crawl…"}
+                </p>
+                {progress ? <p className="panel-note cell-url">Current: {progress.currentUrl}</p> : null}
+              </div>
+              <button type="button" className="button button-secondary" onClick={onCancel}>
+                Cancel crawl
+              </button>
+            </div>
+          ) : null}
+
+          <div className="overview-grid">
+            <button type="button" className="overview-card" onClick={() => onNavigate("structure")}>
+              <span className="overview-label">Routes</span>
+              <strong className="overview-value">{routesCount}</strong>
+              <span className="overview-sub">{crawl?.pages.length ?? 0} pages fetched</span>
+            </button>
+            <button type="button" className="overview-card" onClick={() => onNavigate("resources")}>
+              <span className="overview-label">Resources</span>
+              <strong className="overview-value">{resourcesCount}</strong>
+              <span className="overview-sub">{crawl?.components.length ?? 0} components</span>
+            </button>
+            <button type="button" className="overview-card" onClick={() => onNavigate("endpoints")}>
+              <span className="overview-label">Endpoints</span>
+              <strong className="overview-value">{endpointsCount}</strong>
+              <span className="overview-sub">{sourceMapsCount} unpacked source maps</span>
+            </button>
+            <button type="button" className="overview-card" onClick={() => onNavigate("findings")}>
+              <span className="overview-label">Findings</span>
+              <strong className="overview-value">{findings.length}</strong>
+              <span className="overview-sub">{highFindings.length} high / medium</span>
+            </button>
+          </div>
+
+          <div className="overview-metrics-row">
+            <div className="overview-metric-box">
+              <h2>Average session ARC score</h2>
+              {avgArc === null ? (
+                <p className="panel-note">No pages scored yet.</p>
+              ) : (
+                <>
+                  <div className="arc-gauge-track" role="progressbar" aria-valuenow={avgArc} aria-valuemin={0} aria-valuemax={100}>
+                    <div className="arc-gauge-fill" style={{ width: `${avgArc}%` }} />
+                  </div>
+                  <p className="panel-note">
+                    <strong>{avgArc}%</strong> average reconstruction confidence across {crawl?.pages.length ?? 0} pages.
+                  </p>
+                </>
+              )}
+            </div>
+
+            <div className="overview-metric-box">
+              <h2>Rendering architecture</h2>
+              <p className="panel-note">
+                CSR: <strong>{renderingCounts.csr}</strong> · SSR: <strong>{renderingCounts.ssr}</strong> · Hybrid:{" "}
+                <strong>{renderingCounts.hybrid}</strong> · Unknown: <strong>{renderingCounts.unknown}</strong>
+              </p>
+            </div>
+          </div>
+
+          {findings.length > 0 ? (
+            <section className="overview-section" aria-labelledby="overview-findings-title">
+              <h2 id="overview-findings-title">Key findings</h2>
+              <ul className="result-list">
+                {findings.slice(0, 5).map((finding, idx) => (
+                  <li key={`${finding.title}-${idx}`}>
+                    <span className={`severity-badge severity-${finding.severity}`}>{finding.severity}</span>{" "}
+                    <strong>{finding.title}</strong>
+                    {finding.detail ? <p className="panel-note">{finding.detail}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </>
+      )}
+
+      {recent.length > 0 ? (
+        <section className="overview-section" aria-labelledby="overview-recent-title">
+          <h2 id="overview-recent-title">Recent sessions</h2>
+          <ul className="result-list">
+            {recent.map((entry) => (
+              <li key={entry.sessionId} className="overview-recent-row">
+                <div>
+                  <strong className="cell-url">{entry.targetUrl}</strong>
+                  <p className="panel-note">
+                    {formatTime(entry.startedAt)} · {entry.localScopeEnabled ? "Local scope" : "Public scope"}
+                  </p>
+                </div>
+                <button type="button" className="button button-secondary" onClick={() => onOpenSession(entry)}>
+                  Open
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </section>
+  );
+}

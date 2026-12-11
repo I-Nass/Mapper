@@ -8,7 +8,7 @@
 import { redact } from "./redact.ts";
 
 export interface Disclosure {
-  category: "source-map-exposure" | "config-disclosure" | "secret-like" | "comment-leak";
+  category: "source-map-exposure" | "config-disclosure" | "secret-like" | "comment-leak" | "security-header";
   severity: "info" | "low" | "medium" | "high";
   title: string;
   detail: string;
@@ -152,6 +152,89 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
       redacted: false,
       reveal: null,
     });
+  }
+
+  // Passive security-header posture checks when response headers were observed.
+  const rawHeaders = input.headers ?? {};
+  const headerKeys = Object.keys(rawHeaders);
+  if (headerKeys.length > 0) {
+    const lowerHeaders: Record<string, string> = {};
+    for (const [key, value] of Object.entries(rawHeaders)) {
+      lowerHeaders[key.toLowerCase()] = value;
+    }
+
+    const csp = lowerHeaders["content-security-policy"];
+    if (csp === undefined || csp.trim() === "") {
+      addUnique(findings, {
+        category: "security-header",
+        severity: "low",
+        title: "Missing Content-Security-Policy header",
+        detail: "No Content-Security-Policy header was observed on the scanned responses.",
+        evidence: "content-security-policy: (absent)",
+        redacted: false,
+        reveal: null,
+      });
+    } else if (/unsafe-inline|unsafe-eval/i.test(csp)) {
+      addUnique(findings, {
+        category: "security-header",
+        severity: "low",
+        title: "Permissive Content-Security-Policy",
+        detail: "The Content-Security-Policy includes unsafe-inline or unsafe-eval.",
+        evidence: `content-security-policy: ${csp.slice(0, 160)}`,
+        redacted: false,
+        reveal: null,
+      });
+    }
+
+    if (lowerHeaders["strict-transport-security"] === undefined) {
+      addUnique(findings, {
+        category: "security-header",
+        severity: "info",
+        title: "Missing Strict-Transport-Security header",
+        detail: "No HSTS header was observed on the scanned responses.",
+        evidence: "strict-transport-security: (absent)",
+        redacted: false,
+        reveal: null,
+      });
+    }
+
+    const hasFrameAncestors = csp !== undefined && /frame-ancestors/i.test(csp);
+    if (lowerHeaders["x-frame-options"] === undefined && !hasFrameAncestors) {
+      addUnique(findings, {
+        category: "security-header",
+        severity: "low",
+        title: "Missing clickjacking protection header",
+        detail: "Neither X-Frame-Options nor CSP frame-ancestors was observed.",
+        evidence: "x-frame-options: (absent)",
+        redacted: false,
+        reveal: null,
+      });
+    }
+
+    if (lowerHeaders["referrer-policy"] === undefined) {
+      addUnique(findings, {
+        category: "security-header",
+        severity: "info",
+        title: "Missing Referrer-Policy header",
+        detail: "No Referrer-Policy header was observed on the scanned responses.",
+        evidence: "referrer-policy: (absent)",
+        redacted: false,
+        reveal: null,
+      });
+    }
+
+    const corsOrigin = lowerHeaders["access-control-allow-origin"];
+    if (corsOrigin !== undefined && corsOrigin.trim() === "*") {
+      addUnique(findings, {
+        category: "security-header",
+        severity: "medium",
+        title: "Wildcard CORS header",
+        detail: "Access-Control-Allow-Origin is set to '*', allowing any origin to read responses.",
+        evidence: `access-control-allow-origin: ${corsOrigin}`,
+        redacted: false,
+        reveal: null,
+      });
+    }
   }
 
   return findings;

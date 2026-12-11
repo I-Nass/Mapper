@@ -11,27 +11,15 @@ It does not scan ports, run active attacks, grade TLS, or write to the target.
 
 ## Highlights
 
-- **Structure mapping** — an accessible route tree, a 2D graph and an optional
-  CSS-3D view, all drawn from the same route nodes. Every node carries an
-  explicit confidence word (observed, reconstructed, partial, inferred,
-  unavailable).
-- **JavaScript-aware discovery** — route candidates found in accessible bundles
-  are fed into the crawler's queue, so navigation that only a bundle names is
-  fetched and confirmed.
-- **Four discovery modes** — from a direct route-and-links crawl to a deep crawl
-  that adds a bounded headless render.
-- **Duplicate-state handling** — canonical-URL de-duplication plus content-hash
-  duplicate detection, so a page is never mapped twice.
-- **Resource inventory** — HTML, CSS, JavaScript, images, fonts, manifests and
-  source maps, each with a copy-link action and a bulk URL-list export.
-- **Visual reconstruction** — a sanitised, script-free preview for desktop,
-  tablet and mobile, with ARC confidence scores.
-- **Technology identification** — React, Next.js, Vue and Angular signatures,
-  each backed by evidence.
-- **Exposure findings** — source maps, public configuration, secret-like tokens
-  and HTML comments, with secret-like values redacted by default.
-- **Reports and history** — PDF, HTML, JSON, CSV and a URL list, plus stored
-  sessions, snapshots and comparisons.
+- **Structure mapping** — an accessible route tree (groupable by hierarchy, confidence, or discovery source), a 2D graph, and an optional CSS-3D view, with Mermaid/JSON/SVG exports and a node inspector. Every node carries an explicit confidence word (observed, reconstructed, partial, inferred, unavailable).
+- **JavaScript, robots, sitemap & source-map discovery** — route candidates from `robots.txt`, `sitemap.xml`, and accessible JS bundles (plus unpacked `.map` files) feed the crawler's queue, with include/exclude path globs, configurable crawl budgets, live progress streaming, and cancellation.
+- **Four discovery modes** — from a direct route-and-links crawl to a deep crawl that adds a bounded headless render (with optional Playwright screenshots and login-flow profiles).
+- **Duplicate-state handling** — canonical-URL de-duplication plus content-hash duplicate detection, so a page is never mapped twice.
+- **Resource & endpoint inventory** — HTML, CSS, JavaScript, images, fonts, manifests, and source maps with MIME/size/SHA-256 filters and an inline body inspector, plus an Endpoints view for API, GraphQL, form, and WebSocket targets with OpenAPI 3.0.3 and Burp/ZAP exports.
+- **Visual reconstruction** — a sanitised, script-free preview for desktop, tablet, mobile, and custom viewports, offline wireframe synthesis for unavailable routes, static vs. Playwright DOM diffing, side-by-side Playwright screenshots, and ARC confidence scores.
+- **Technology & design system** — evidence-backed signatures for React, Next.js, Vue, Angular, Svelte, Astro, Nuxt, Remix, Vite, Webpack, Tailwind CSS, and common auth providers, plus CSS color, typography, spacing, and responsive breakpoint extraction.
+- **Exposure findings & triage** — source maps, public configuration, secret-like tokens (redacted by default), HTML comments, and passive security-header posture checks, with persistent triage status (`open`, `verified`, `false-positive`) and SARIF v2.1.0 export.
+- **Reports and history** — PDF, HTML, JSON, CSV, Markdown (with customizable templates), SARIF, and URL-list exports, plus stored sessions, search/date filters, and multi-session snapshot comparisons.
 
 ## Discovery modes
 
@@ -102,8 +90,8 @@ npm run playwright:install
 
 ## Tabs
 
-New scan, Structure, Visual, Resources, Technology, Design, Findings, Scan
-History, Reports, Help.
+Overview, New scan, Structure, Visual, Resources, Endpoints, Technology, Design,
+Findings, Scan History, Reports, Help.
 
 ## Project layout
 
@@ -156,10 +144,10 @@ further, in-depth action. Mapper itself runs no active scan.
 
 ## Status
 
-Version 0.3.0. The interface ships the New scan, Structure, Visual, Resources,
-Technology, Design, Findings, Scan History, Reports and Help views, with an
-embedded PGlite database for stored sessions, snapshots and comparisons.
-Playwright is optional: without it, Mapper reports that it is not installed and
-the deep mode skips its browser render. See
+Version 0.3.0. The interface ships the Overview, New scan, Structure, Visual,
+Resources, Endpoints, Technology, Design, Findings, Scan History, Reports and Help
+views, with an embedded PGlite database for stored sessions, finding triage,
+snapshots and comparisons. Playwright is optional: without it, Mapper reports
+that it is not installed and the deep mode skips its browser render. See
 [MAPPER_SPECIFICATION.md](MAPPER_SPECIFICATION.md) for the phase plan and
 [docs/release-notes.md](docs/release-notes.md) for what shipped.

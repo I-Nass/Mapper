@@ -1,12 +1,17 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { analyseExposure } from "../../core/exposure/detect.ts";
-import type { CrawlResult } from "../../core/discovery/crawler.ts";
+import type { CrawlResult, DiscoveredFinding } from "../../core/discovery/crawler.ts";
+import { updateFindingStatus, type FindingStatus } from "../../core/db/artifactRepository.ts";
+import { renderSarifReport } from "../../core/report/sarif.ts";
 import { buildUrlList } from "../../core/report/urlList.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { ScopeChip, chipLabel } from "../components/ScopeChip.tsx";
+import { getDatabase } from "../db.ts";
+import { downloadFile } from "../download.ts";
+import { reportInputFromSession } from "../reportAdapter.ts";
 import type { ScanResult } from "../scanBrowser.ts";
-import { formatTime, type SessionView } from "../session.ts";
+import { formatTime, type SessionView as SessionRecord } from "../session.ts";
 
 const TITLES = {
   structure: "Structure",
@@ -15,7 +20,7 @@ const TITLES = {
 } as const;
 
 interface SessionPanelProps {
-  session: SessionView | null;
+  session: SessionRecord | null;
   view: keyof typeof TITLES;
   result?: ScanResult | null;
   crawl?: CrawlResult | null;
@@ -39,7 +44,7 @@ export function SessionView({ session, view, result = null, crawl = null, scanni
   const failure = result !== null && result.error !== null ? result.error : null;
 
   return (
-    <section className="panel" aria-labelledby="session-view-title">
+    <section className="panel panel-wide" aria-labelledby="session-view-title">
       <div className="view-header">
         <h1 id="session-view-title">{title}</h1>
         <span className="view-scope" aria-label={chipLabel(session)}>
@@ -58,11 +63,207 @@ export function SessionView({ session, view, result = null, crawl = null, scanni
       ) : null}
       {scanning ? <p className="panel-note">Crawling the target…</p> : null}
       {!scanning && failure !== null ? <p className="panel-note">Scan failed: {failure}</p> : null}
-      {!scanning && hasData ? renderView(view, session, result, crawl) : null}
+      {!scanning && hasData ? (
+        view === "resources" ? (
+          <ResourcesBody session={session} result={result} crawl={crawl} />
+        ) : view === "findings" ? (
+          <FindingsBody session={session} result={result} crawl={crawl} />
+        ) : (
+          <StructureFallback result={result} crawl={crawl} />
+        )
+      ) : null}
       {!scanning && !hasData ? (
         <p className="empty-state">No data yet. Start a scan on the New scan tab.</p>
       ) : null}
     </section>
+  );
+}
+
+function StructureFallback({ result, crawl }: { result: ScanResult | null; crawl: CrawlResult | null }) {
+  const links = result?.links ?? [];
+  return (
+    <>
+      <p className="panel-note">
+        {crawl?.routes.length ?? links.length} routes across {crawl?.pages.length ?? 1} page
+        {(crawl?.pages.length ?? 1) === 1 ? "" : "s"}. Open the Structure tab for the tree.
+      </p>
+      <ul className="result-list">
+        {links.slice(0, 100).map((link, index) => (
+          <li key={`${link.href}-${index}`}>
+            <a href={link.href} target="_blank" rel="noreferrer">
+              {link.text || link.href}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function ResourcesBody({
+  session,
+  result,
+  crawl,
+}: {
+  session: SessionRecord;
+  result: ScanResult | null;
+  crawl: CrawlResult | null;
+}) {
+  const [mimeFilter, setMimeFilter] = useState("all");
+  const [sizeFilter, setSizeFilter] = useState<"all" | "small" | "medium" | "large">("all");
+  const [duplicatesOnly, setDuplicatesOnly] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  const bodies = crawl?.bodies ?? {};
+
+  const shaCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of crawl?.resources ?? []) {
+      if (r.sha256) counts.set(r.sha256, (counts.get(r.sha256) ?? 0) + 1);
+    }
+    return counts;
+  }, [crawl]);
+
+  const mimeOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of crawl?.resources ?? []) {
+      if (r.contentType) set.add(r.contentType.split(";")[0].trim());
+    }
+    return [...set].sort();
+  }, [crawl]);
+
+  if (crawl !== null && crawl.resources.length > 0) {
+    const filtered = crawl.resources.filter((r) => {
+      if (mimeFilter !== "all" && !(r.contentType ?? "").includes(mimeFilter)) return false;
+      if (sizeFilter === "small" && (r.bytes ?? 0) >= 10_000) return false;
+      if (sizeFilter === "medium" && ((r.bytes ?? 0) < 10_000 || (r.bytes ?? 0) > 100_000)) return false;
+      if (sizeFilter === "large" && (r.bytes ?? 0) <= 100_000) return false;
+      if (duplicatesOnly && (!r.sha256 || (shaCounts.get(r.sha256) ?? 0) < 2)) return false;
+      return true;
+    });
+
+    const kinds = ["html", "css", "js", "image", "font", "manifest", "sourcemap", "other"] as const;
+    const groups = kinds
+      .map((kind) => ({ kind, items: filtered.filter((resource) => resource.kind === kind) }))
+      .filter((group) => group.items.length > 0);
+    const urlList = buildUrlList({ baseUrl: session.targetUrl, routes: crawl.routes, resources: crawl.resources });
+    const previewBody = previewUrl !== null ? bodies[previewUrl] ?? null : null;
+
+    return (
+      <>
+        <p className="panel-note">
+          {filtered.length} of {crawl.resources.length} resources
+          {crawl.duplicates ? `, ${crawl.duplicates} duplicate page${crawl.duplicates === 1 ? "" : "s"} skipped` : ""}.
+        </p>
+
+        <div className="endpoint-controls">
+          <div className="form-actions resource-actions">
+            <CopyButton label="Copy all URLs" value={urlList} />
+          </div>
+          <label>
+            MIME{" "}
+            <select aria-label="Filter by MIME type" value={mimeFilter} onChange={(e) => setMimeFilter(e.target.value)}>
+              <option value="all">All</option>
+              {mimeOptions.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Size{" "}
+            <select
+              aria-label="Filter by byte size"
+              value={sizeFilter}
+              onChange={(e) => setSizeFilter(e.target.value as "all" | "small" | "medium" | "large")}
+            >
+              <option value="all">All</option>
+              <option value="small">&lt; 10 KB</option>
+              <option value="medium">10–100 KB</option>
+              <option value="large">&gt; 100 KB</option>
+            </select>
+          </label>
+          <label className="structure-filter">
+            <input type="checkbox" checked={duplicatesOnly} onChange={(e) => setDuplicatesOnly(e.target.checked)} />
+            Duplicate SHA-256 only
+          </label>
+        </div>
+
+        {previewUrl !== null ? (
+          <div className="resource-preview-drawer">
+            <div className="visual-pane-header">
+              <strong className="cell-url">Preview: {previewUrl}</strong>
+              <button type="button" className="button button-secondary" onClick={() => setPreviewUrl(null)}>
+                Close
+              </button>
+            </div>
+            <pre className="code-preview">
+              {previewBody !== null ? previewBody.slice(0, 8000) : "Body not retained in memory for this resource."}
+            </pre>
+          </div>
+        ) : null}
+
+        {groups.map((group) => (
+          <div key={group.kind}>
+            <h2>
+              {group.kind} ({group.items.length})
+            </h2>
+            <ul className="result-list">
+              {group.items.slice(0, 100).map((item, index) => (
+                <li key={`${item.url}-${index}`} className="resource-row">
+                  <a href={item.url} target="_blank" rel="noreferrer">
+                    {item.url}
+                  </a>
+                  <span className="resource-meta">
+                    {item.bytes !== null ? `${item.bytes} B` : ""}
+                    {item.sha256 ? ` · ${item.sha256.slice(0, 8)}` : ""}
+                  </span>
+                  {typeof bodies[item.url] === "string" ? (
+                    <button type="button" className="button button-secondary" onClick={() => setPreviewUrl(item.url)}>
+                      Inspect
+                    </button>
+                  ) : null}
+                  <CopyButton value={item.url} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </>
+    );
+  }
+
+  const resources = result?.resources ?? [];
+  const groups = {
+    image: resources.filter((item) => item.kind === "image"),
+    script: resources.filter((item) => item.kind === "script"),
+    style: resources.filter((item) => item.kind === "style"),
+  };
+  return (
+    <>
+      <p className="panel-note">
+        {resources.length} resources: {groups.image.length} images, {groups.script.length} scripts,{" "}
+        {groups.style.length} styles.
+      </p>
+      {Object.entries(groups).map(([kind, items]) =>
+        items.length === 0 ? null : (
+          <div key={kind}>
+            <h2>{kind}</h2>
+            <ul className="result-list">
+              {items.slice(0, 100).map((item, index) => (
+                <li key={`${item.url}-${index}`} className="resource-row">
+                  <a href={item.url} target="_blank" rel="noreferrer">
+                    {item.url}
+                  </a>
+                  <CopyButton value={item.url} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ),
+      )}
+    </>
   );
 }
 
@@ -99,110 +300,75 @@ function FindingEvidence({ finding }: { finding: EvidenceView }) {
   );
 }
 
-function renderView(
-  view: keyof typeof TITLES,
-  session: SessionView,
-  result: ScanResult | null,
-  crawl: CrawlResult | null,
-) {
-  if (view === "structure") {
-    const links = result?.links ?? [];
-    return (
-      <>
-        <p className="panel-note">
-          {crawl?.routes.length ?? links.length} routes across {crawl?.pages.length ?? 1} page
-          {(crawl?.pages.length ?? 1) === 1 ? "" : "s"}. Open the Structure tab for the tree.
-        </p>
-        <ul className="result-list">
-          {links.slice(0, 100).map((link, index) => (
-            <li key={`${link.href}-${index}`}>
-              <a href={link.href} target="_blank" rel="noreferrer">
-                {link.text || link.href}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </>
-    );
-  }
+function FindingsBody({
+  session,
+  result,
+  crawl,
+}: {
+  session: SessionRecord;
+  result: ScanResult | null;
+  crawl: CrawlResult | null;
+}) {
+  const [severityFilter, setSeverityFilter] = useState<"all" | "high" | "medium" | "low" | "info">("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [statuses, setStatuses] = useState<Record<string, FindingStatus>>({});
 
-  if (view === "resources") {
-    if (crawl !== null && crawl.resources.length > 0) {
-      const kinds = ["html", "css", "js", "image", "font", "manifest", "sourcemap", "other"] as const;
-      const groups = kinds
-        .map((kind) => ({ kind, items: crawl.resources.filter((resource) => resource.kind === kind) }))
-        .filter((group) => group.items.length > 0);
-      const urlList = buildUrlList({ baseUrl: session.targetUrl, routes: crawl.routes, resources: crawl.resources });
-      return (
-        <>
-          <p className="panel-note">
-            {crawl.resources.length} resources across the crawl
-            {crawl.duplicates ? `, ${crawl.duplicates} duplicate page${crawl.duplicates === 1 ? "" : "s"} skipped` : ""}.
-          </p>
-          <div className="form-actions resource-actions">
-            <CopyButton label="Copy all URLs" value={urlList} />
-          </div>
-          {groups.map((group) => (
-            <div key={group.kind}>
-              <h2>
-                {group.kind} ({group.items.length})
-              </h2>
-              <ul className="result-list">
-                {group.items.slice(0, 100).map((item, index) => (
-                  <li key={`${item.url}-${index}`} className="resource-row">
-                    <a href={item.url} target="_blank" rel="noreferrer">
-                      {item.url}
-                    </a>
-                    <CopyButton value={item.url} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </>
-      );
-    }
-
-    const resources = result?.resources ?? [];
-    const groups = {
-      image: resources.filter((item) => item.kind === "image"),
-      script: resources.filter((item) => item.kind === "script"),
-      style: resources.filter((item) => item.kind === "style"),
-    };
-    return (
-      <>
-        <p className="panel-note">
-          {resources.length} resources: {groups.image.length} images, {groups.script.length} scripts,{" "}
-          {groups.style.length} styles.
-        </p>
-        {Object.entries(groups).map(([kind, items]) =>
-          items.length === 0 ? null : (
-            <div key={kind}>
-              <h2>{kind}</h2>
-              <ul className="result-list">
-                {items.slice(0, 100).map((item, index) => (
-                  <li key={`${item.url}-${index}`} className="resource-row">
-                    <a href={item.url} target="_blank" rel="noreferrer">
-                      {item.url}
-                    </a>
-                    <CopyButton value={item.url} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ),
-        )}
-      </>
-    );
-  }
-
-  const findings =
+  const baseFindings: DiscoveredFinding[] =
     crawl !== null && crawl.findings.length > 0
       ? crawl.findings
       : analyseExposure({
           resources: (result?.resources ?? []).map((resource) => ({ url: resource.url, kind: resource.kind })),
           bodies: result === null ? new Map() : new Map([[result.finalUrl, result.html]]),
         });
+
+  const categories = useMemo(
+    () => [...new Set(baseFindings.map((f) => f.category))].sort(),
+    [baseFindings],
+  );
+
+  const filtered = useMemo(
+    () =>
+      baseFindings.filter((f) => {
+        if (severityFilter !== "all" && f.severity !== severityFilter) return false;
+        if (categoryFilter !== "all" && f.category !== categoryFilter) return false;
+        return true;
+      }),
+    [baseFindings, severityFilter, categoryFilter],
+  );
+
+  async function handleTriage(finding: DiscoveredFinding, nextStatus: FindingStatus): Promise<void> {
+    const key = `${finding.title}|${finding.evidence ?? ""}`;
+    setStatuses((prev) => ({ ...prev, [key]: nextStatus }));
+    if (session.dbSessionId) {
+      try {
+        const db = await getDatabase();
+        await updateFindingStatus(db, session.dbSessionId, finding.title, finding.evidence, nextStatus);
+      } catch (err) {
+        console.warn("Could not persist finding triage status.", err);
+      }
+    }
+  }
+
+  function handleExportSarif(): void {
+    const baseInput = reportInputFromSession(session);
+    const sarif = renderSarifReport({
+      ...baseInput,
+      artifacts: {
+        routes: [],
+        resources: [],
+        technologies: [],
+        reconstructions: [],
+        findings: filtered.map((f) => ({
+          category: f.category,
+          severity: f.severity,
+          title: f.title,
+          evidence: f.evidence,
+          redacted: f.redacted,
+        })),
+      },
+    });
+    downloadFile("mapper-findings.sarif.json", [sarif], "application/sarif+json;charset=utf-8");
+  }
 
   return (
     <>
@@ -211,21 +377,75 @@ function renderView(
         {crawl !== null
           ? `${crawl.routes.length} routes, ${crawl.resources.length} resources, ${crawl.components.length} components. `
           : ""}
-        {findings.length} exposure findings.
+        {filtered.length} of {baseFindings.length} exposure findings.
       </p>
-      {findings.length > 0 ? (
+
+      <div className="endpoint-controls">
+        <label>
+          Severity{" "}
+          <select
+            aria-label="Filter findings by severity"
+            value={severityFilter}
+            onChange={(e) => setSeverityFilter(e.target.value as "all" | "high" | "medium" | "low" | "info")}
+          >
+            <option value="all">All</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+            <option value="info">Info</option>
+          </select>
+        </label>
+        <label>
+          Category{" "}
+          <select
+            aria-label="Filter findings by category"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+          >
+            <option value="all">All</option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="button button-secondary" onClick={handleExportSarif}>
+          Export SARIF
+        </button>
+      </div>
+
+      {filtered.length > 0 ? (
         <ul className="result-list">
-          {findings.map((finding, index) => (
-            <li key={`${finding.category}-${index}`}>
-              <strong>{finding.title}</strong>{" "}
-              <span className={`confidence-badge confidence-${finding.severity}`}>{finding.severity}</span>
-              <p className="panel-note">{finding.detail}</p>
-              <FindingEvidence finding={finding} />
-            </li>
-          ))}
+          {filtered.map((finding, index) => {
+            const key = `${finding.title}|${finding.evidence ?? ""}`;
+            const currentStatus = statuses[key] ?? finding.status ?? "open";
+            return (
+              <li key={`${finding.category}-${index}`}>
+                <span className={`severity-badge severity-${finding.severity}`}>{finding.severity}</span>{" "}
+                <span className="kind-badge">{finding.category}</span> <strong>{finding.title}</strong>
+                <div className="triage-row">
+                  <label>
+                    Status{" "}
+                    <select
+                      aria-label={`Triage status for ${finding.title}`}
+                      value={currentStatus}
+                      onChange={(e) => void handleTriage(finding, e.target.value as FindingStatus)}
+                    >
+                      <option value="open">Open</option>
+                      <option value="verified">Verified</option>
+                      <option value="false-positive">False positive</option>
+                    </select>
+                  </label>
+                </div>
+                <p className="panel-note">{finding.detail}</p>
+                <FindingEvidence finding={finding} />
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <p className="panel-note">No exposure finding in the fetched pages.</p>
+        <p className="panel-note">No matching exposure findings.</p>
       )}
       {result !== null && result.forms.length > 0 ? (
         <>

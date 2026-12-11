@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { associateCss, buildModel } from "../../core/visual/index.ts";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
@@ -58,8 +58,21 @@ export function Design({ session, result, crawl = null }: DesignProps) {
     return associateCss(names, css);
   }, [crawl, css]);
 
+  const [activeBreakpoint, setActiveBreakpoint] = useState<string | null>(null);
+  const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
+
   const hasData = result !== null || crawl !== null;
   const colorEntries = Object.entries(model.colors);
+  const spacingEntries = Object.entries(model.spacingTokens);
+
+  const highlightedRule = useMemo(() => {
+    if (selectedComponent === null || css.trim() === "") return null;
+    const entry = associations.find((a) => a.component === selectedComponent);
+    if (!entry || entry.selectors.length === 0) return null;
+    const firstSel = entry.selectors[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = new RegExp(`${firstSel}[^{]*\\{[^}]*\\}`, "i").exec(css);
+    return match ? match[0] : `${entry.selectors.join(", ")} { /* matched in stylesheet */ }`;
+  }, [selectedComponent, associations, css]);
 
   if (session === null) {
     return (
@@ -111,9 +124,51 @@ export function Design({ session, result, crawl = null }: DesignProps) {
               </ul>
             )}
             {model.breakpoints.length > 0 ? (
-              <p className="panel-note">Breakpoints: {model.breakpoints.join(", ")}.</p>
+              <div className="breakpoint-switcher">
+                <p className="panel-note">Responsive breakpoints (click to inspect):</p>
+                <div className="view-toggle">
+                  {model.breakpoints.map((bp) => (
+                    <button
+                      key={bp}
+                      type="button"
+                      className={`button ${activeBreakpoint === bp ? "button-primary" : "button-secondary"}`}
+                      onClick={() => setActiveBreakpoint((cur) => (cur === bp ? null : bp))}
+                    >
+                      {bp}
+                    </button>
+                  ))}
+                </div>
+                {activeBreakpoint !== null ? (
+                  <p className="panel-note">
+                    Active breakpoint query: <code>@media {activeBreakpoint}</code>
+                  </p>
+                ) : null}
+              </div>
             ) : (
               <p className="panel-note">No breakpoint was found.</p>
+            )}
+          </section>
+
+          <section aria-labelledby="design-typo-title">
+            <h2 id="design-typo-title">Typography & Spacing</h2>
+            {model.fontFamilies.length === 0 ? (
+              <p className="panel-note">No font-family declaration was found.</p>
+            ) : (
+              <p className="panel-note">Font families: {model.fontFamilies.join(", ")}.</p>
+            )}
+            {model.fontSizes.length > 0 ? (
+              <p className="panel-note">Font sizes: {model.fontSizes.join(", ")}.</p>
+            ) : null}
+            {spacingEntries.length > 0 ? (
+              <ul className="result-list">
+                {spacingEntries.map(([name, value]) => (
+                  <li key={name}>
+                    <strong>{name}</strong>: {value}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="panel-note">No spacing or radius CSS variable was found.</p>
             )}
           </section>
 
@@ -125,10 +180,21 @@ export function Design({ session, result, crawl = null }: DesignProps) {
               <ul className="result-list">
                 {associations.slice(0, 40).map((entry) => (
                   <li key={entry.component}>
-                    <strong>{entry.component}</strong>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() =>
+                        setSelectedComponent((cur) => (cur === entry.component ? null : entry.component))
+                      }
+                    >
+                      <strong>{entry.component}</strong>
+                    </button>
                     <p className="panel-note">
                       {entry.selectors.length > 0 ? `Selectors: ${entry.selectors.join(", ")}.` : "No direct rule matched."}
                     </p>
+                    {selectedComponent === entry.component && highlightedRule !== null ? (
+                      <pre className="code-preview">{highlightedRule}</pre>
+                    ) : null}
                   </li>
                 ))}
               </ul>

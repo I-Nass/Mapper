@@ -19,12 +19,25 @@ export interface DynamicPage {
   content(): Promise<string>;
   screenshot(options: { path?: string; fullPage?: boolean }): Promise<Buffer>;
   goto(url: string, options?: { waitUntil?: "load" | "domcontentloaded" | "networkidle" }): Promise<unknown>;
+  fill?(selector: string, value: string): Promise<void>;
+  click?(selector: string): Promise<void>;
+  waitForLoadState?(state?: "load" | "domcontentloaded" | "networkidle"): Promise<void>;
+}
+
+export interface LoginFlowProfile {
+  loginUrl: string;
+  usernameSelector: string;
+  passwordSelector: string;
+  submitSelector: string;
+  username: string;
+  password: string;
 }
 
 export interface DynamicContext {
   newPage(): Promise<DynamicPage>;
   route(pattern: string, handler: (route: BrowserRoute) => void): Promise<void> | void;
   routeWebSocket?(pattern: string, handler: (route: BrowserWebSocketRoute) => void): Promise<void> | void;
+  addCookies?(cookies: Array<{ name: string; value: string; url?: string; domain?: string; path?: string }>): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -79,7 +92,7 @@ function responseStatus(response: unknown): number | null {
 
 export async function renderGuarded(
   url: string,
-  options: GuardOptions & { screenshot?: boolean } = {},
+  options: GuardOptions & { screenshot?: boolean; loginFlow?: LoginFlowProfile } = {},
 ): Promise<RenderResult> {
   const module = await loadPlaywright();
   if (module === null) {
@@ -92,7 +105,24 @@ export async function renderGuarded(
 
   try {
     browser = await module.chromium.launch({ headless: true });
-    context = await browser.newContext({ serviceWorkers: "block" });
+    const contextOptions: Record<string, unknown> = { serviceWorkers: "block" };
+    if (options.headers !== undefined && Object.keys(options.headers).length > 0) {
+      contextOptions.extraHTTPHeaders = options.headers;
+    }
+    context = await browser.newContext(contextOptions);
+
+    if (options.cookies !== undefined && options.cookies.length > 0 && typeof context.addCookies === "function") {
+      const originUrl = new URL(url);
+      await context.addCookies(
+        options.cookies.map((cookie) => ({
+          name: cookie.name,
+          value: cookie.value,
+          url: cookie.domain ? undefined : `${originUrl.origin}/`,
+          domain: cookie.domain,
+          path: cookie.domain ? "/" : undefined,
+        })),
+      );
+    }
 
     browserGuard.install(context);
     const routeWebSocket = context.routeWebSocket;
@@ -103,6 +133,19 @@ export async function renderGuarded(
     }
 
     const page = await context.newPage();
+    if (
+      options.loginFlow !== undefined &&
+      typeof page.fill === "function" &&
+      typeof page.click === "function"
+    ) {
+      await page.goto(options.loginFlow.loginUrl, { waitUntil: "domcontentloaded" });
+      await page.fill(options.loginFlow.usernameSelector, options.loginFlow.username);
+      await page.fill(options.loginFlow.passwordSelector, options.loginFlow.password);
+      await page.click(options.loginFlow.submitSelector);
+      if (typeof page.waitForLoadState === "function") {
+        await page.waitForLoadState("networkidle").catch(() => undefined);
+      }
+    }
     const response = await page.goto(url, { waitUntil: "domcontentloaded" });
     const html = await page.content();
     const screenshotBase64 = options.screenshot === true

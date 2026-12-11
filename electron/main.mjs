@@ -98,16 +98,100 @@ function runCli(script, payload) {
   });
 }
 
+function coreScript(...segments) {
+  const base = app.isPackaged ? process.resourcesPath : join(here, "..");
+  return join(base, "src", "core", ...segments);
+}
+
 ipcMain.handle("mapper:scan", (_event, payload) =>
-  runCli(join(here, "..", "src", "core", "scan", "scanCli.ts"), payload),
+  runCli(coreScript("scan", "scanCli.ts"), payload),
 );
 
 ipcMain.handle("mapper:crawl", (_event, payload) =>
-  runCli(join(here, "..", "src", "core", "discovery", "crawlCli.ts"), payload),
+  runCli(coreScript("discovery", "crawlCli.ts"), payload),
 );
 
+const activeCrawls = new Map();
+
+ipcMain.handle("mapper:crawl-start", (event, payload) => {
+  const crawlId = typeof payload?.crawlId === "string" ? payload.crawlId : String(Date.now());
+  const script = coreScript("discovery", "crawlCli.ts");
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "node",
+      ["--experimental-strip-types", script, JSON.stringify({ ...(payload ?? {}), streamProgress: true })],
+      { stdio: ["pipe", "pipe", "pipe"] },
+    );
+    activeCrawls.set(crawlId, child);
+    let buffer = "";
+    let stderr = "";
+    let finalResult = null;
+
+    child.stdout.on("data", (chunk) => {
+      buffer += chunk.toString();
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line.trim() === "") continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg.type === "progress") {
+            event.sender.send("mapper:crawl-progress", { crawlId, progress: msg.progress });
+          } else if (msg.type === "result") {
+            finalResult = msg.result;
+          }
+        } catch {
+          // Ignore malformed line.
+        }
+      }
+    });
+
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+
+    child.on("error", (err) => {
+      activeCrawls.delete(crawlId);
+      reject(err);
+    });
+
+    child.on("close", (code) => {
+      activeCrawls.delete(crawlId);
+      if (buffer.trim() !== "" && finalResult === null) {
+        try {
+          const msg = JSON.parse(buffer.trim());
+          if (msg.type === "result") finalResult = msg.result;
+        } catch {
+          // Ignore.
+        }
+      }
+      if (code !== 0 && finalResult === null) {
+        reject(new Error(stderr.trim() || `Mapper process exited with code ${code}.`));
+        return;
+      }
+      resolve(finalResult);
+    });
+  });
+});
+
+ipcMain.handle("mapper:crawl-cancel", (_event, crawlId) => {
+  const child = activeCrawls.get(crawlId);
+  if (!child) return false;
+  try {
+    child.stdin.write("cancel\n");
+    setTimeout(() => {
+      if (activeCrawls.has(crawlId)) {
+        child.kill();
+      }
+    }, 1500);
+    return true;
+  } catch {
+    return false;
+  }
+});
+
 ipcMain.handle("mapper:fetch-route", (_event, payload) =>
-  runCli(join(here, "..", "src", "core", "visual", "routeCli.ts"), payload),
+  runCli(coreScript("visual", "routeCli.ts"), payload),
 );
 
 ipcMain.handle("mapper:preview-lock", (_event, on) => {

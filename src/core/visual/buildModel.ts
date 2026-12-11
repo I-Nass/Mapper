@@ -18,6 +18,9 @@ export interface LayoutModel {
   sections: LayoutSection[];
   breakpoints: string[];
   colors: Record<string, string>;
+  fontFamilies: string[];
+  fontSizes: string[];
+  spacingTokens: Record<string, string>;
 }
 
 export interface ModelEvidence {
@@ -52,10 +55,19 @@ export function buildModel(evidence: ModelEvidence): LayoutModel {
   }
 
   const colors: Record<string, string> = {};
+  const spacingTokens: Record<string, string> = {};
   for (const [name, value] of Object.entries(parsed.variables)) {
-    if (/color|brand|bg|surface/i.test(name)) {
+    if (/color|brand|bg|surface|ink|accent|text/i.test(name)) {
       colors[name] = value;
+    } else if (/space|gap|pad|margin|radius|size|width|height/i.test(name)) {
+      spacingTokens[name] = value;
     }
+  }
+
+  const fontSizeSet = new Set<string>();
+  for (const match of css.matchAll(/font-size\s*:\s*([^;}{]+)/gi)) {
+    const val = match[1].trim();
+    if (val !== "") fontSizeSet.add(val);
   }
 
   return {
@@ -63,5 +75,8 @@ export function buildModel(evidence: ModelEvidence): LayoutModel {
     sections,
     breakpoints: parsed.mediaQueries,
     colors,
+    fontFamilies: parsed.fontFamilies,
+    fontSizes: [...fontSizeSet].slice(0, 24),
+    spacingTokens,
   };
 }

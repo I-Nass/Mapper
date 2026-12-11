@@ -5,7 +5,9 @@ import {
   renderCsvReport,
   renderHtmlReport,
   renderJsonReport,
+  renderMarkdownReport,
   renderPdfReport,
+  renderSarifReport,
 } from "../../core/report/index.ts";
 import { downloadFile } from "../download.ts";
 import { getDatabase } from "../db.ts";
@@ -18,9 +20,11 @@ import { formatTime, type SessionView } from "../session.ts";
 interface ReportsProps {
   sessions: readonly SessionView[];
   current: SessionView | null;
+  initialBeforeId?: string | null;
+  initialAfterId?: string | null;
 }
 
-export function Reports({ sessions, current }: ReportsProps) {
+export function Reports({ sessions, current, initialBeforeId = null, initialAfterId = null }: ReportsProps) {
   const newestFirst = useMemo(
     () => [...sessions].sort((left, right) => right.startedAt.localeCompare(left.startedAt)),
     [sessions],
@@ -29,8 +33,15 @@ export function Reports({ sessions, current }: ReportsProps) {
   const [selectedId, setSelectedId] = useState<string | null>(current?.sessionId ?? newestFirst[0]?.sessionId ?? null);
   const selected = newestFirst.find((entry) => entry.sessionId === selectedId) ?? newestFirst[0] ?? null;
 
-  const [beforeId, setBeforeId] = useState<string | null>(newestFirst[1]?.sessionId ?? null);
-  const [afterId, setAfterId] = useState<string | null>(newestFirst[0]?.sessionId ?? null);
+  const [beforeId, setBeforeId] = useState<string | null>(initialBeforeId ?? newestFirst[1]?.sessionId ?? null);
+  const [afterId, setAfterId] = useState<string | null>(initialAfterId ?? newestFirst[0]?.sessionId ?? null);
+  const [engagementTitle, setEngagementTitle] = useState("");
+  const [assessor, setAssessor] = useState("");
+  const [executiveSummary, setExecutiveSummary] = useState("");
+  const [includeScope, setIncludeScope] = useState(true);
+  const [includeDecisions, setIncludeDecisions] = useState(true);
+  const [includeArtifacts, setIncludeArtifacts] = useState(true);
+  const [includeFindings, setIncludeFindings] = useState(true);
   const [stored, setStored] = useState<{
     decisions: ScopeDecisionRow[];
     artifacts: SessionArtifacts;
@@ -118,18 +129,36 @@ export function Reports({ sessions, current }: ReportsProps) {
     };
   }, [before?.dbSessionId, after?.dbSessionId]);
 
-  function handleExport(format: "html" | "json" | "csv" | "pdf"): void {
+  function handleExport(format: "html" | "json" | "csv" | "pdf" | "md" | "sarif"): void {
     if (selected === null || input === null) {
       return;
     }
 
-    const name = reportFileName(selected, format);
+    const name = reportFileName(selected, format === "md" ? "md" : format === "sarif" ? "sarif.json" : format);
     if (format === "html") {
       downloadFile(name, [renderHtmlReport(input)], "text/html;charset=utf-8");
     } else if (format === "json") {
       downloadFile(name, [renderJsonReport(input)], "application/json;charset=utf-8");
     } else if (format === "csv") {
       downloadFile(name, [renderCsvReport(input)], "text/csv;charset=utf-8");
+    } else if (format === "md") {
+      downloadFile(
+        name,
+        [
+          renderMarkdownReport(input, {
+            engagementTitle,
+            assessor,
+            executiveSummary,
+            includeScope,
+            includeDecisions,
+            includeArtifacts,
+            includeFindings,
+          }),
+        ],
+        "text/markdown;charset=utf-8",
+      );
+    } else if (format === "sarif") {
+      downloadFile(name, [renderSarifReport(input)], "application/sarif+json;charset=utf-8");
     } else {
       const bytes = renderPdfReport(input);
       downloadFile(name, [new Uint8Array(bytes)], "application/pdf");
@@ -181,7 +210,65 @@ export function Reports({ sessions, current }: ReportsProps) {
         <button type="button" className="button button-secondary" onClick={() => handleExport("csv")}>
           Export CSV
         </button>
+        <button type="button" className="button button-secondary" onClick={() => handleExport("md")}>
+          Export Markdown
+        </button>
+        <button type="button" className="button button-secondary" onClick={() => handleExport("sarif")}>
+          Export SARIF
+        </button>
       </div>
+
+      <details className="advanced-section">
+        <summary>Report template customization (Markdown)</summary>
+        <div className="auth-cookie-row">
+          <div>
+            <label htmlFor="report-engagement">Engagement title</label>
+            <input
+              id="report-engagement"
+              type="text"
+              value={engagementTitle}
+              onChange={(e) => setEngagementTitle(e.target.value)}
+              placeholder="Q4 Web Recon Assessment"
+            />
+          </div>
+          <div>
+            <label htmlFor="report-assessor">Assessor</label>
+            <input
+              id="report-assessor"
+              type="text"
+              value={assessor}
+              onChange={(e) => setAssessor(e.target.value)}
+              placeholder="Security Analyst"
+            />
+          </div>
+        </div>
+        <label htmlFor="report-exec-summary">Executive summary</label>
+        <textarea
+          id="report-exec-summary"
+          rows={3}
+          value={executiveSummary}
+          onChange={(e) => setExecutiveSummary(e.target.value)}
+          placeholder="Optional engagement context and summary…"
+        />
+        <div className="endpoint-controls">
+          <label className="structure-filter">
+            <input type="checkbox" checked={includeScope} onChange={(e) => setIncludeScope(e.target.checked)} />
+            Scope
+          </label>
+          <label className="structure-filter">
+            <input type="checkbox" checked={includeDecisions} onChange={(e) => setIncludeDecisions(e.target.checked)} />
+            Decisions
+          </label>
+          <label className="structure-filter">
+            <input type="checkbox" checked={includeArtifacts} onChange={(e) => setIncludeArtifacts(e.target.checked)} />
+            Artifacts
+          </label>
+          <label className="structure-filter">
+            <input type="checkbox" checked={includeFindings} onChange={(e) => setIncludeFindings(e.target.checked)} />
+            Findings
+          </label>
+        </div>
+      </details>
 
       <p className="panel-note">
         Decision rows and discovered artifacts come from the stored session when Mapper has saved it.
@@ -278,6 +365,7 @@ export function Reports({ sessions, current }: ReportsProps) {
                 ["Resources", diff.addedResources, diff.removedResources],
                 ["Technologies", diff.addedTechnologies, diff.removedTechnologies],
                 ["Findings", diff.addedFindings, diff.removedFindings],
+                ["Components", diff.addedComponents ?? [], diff.removedComponents ?? []],
               ] as const
             ).map(([label, added, removed]) => (
               <div key={label} className="change-block">

@@ -3,7 +3,7 @@
  *
  * The Electron shell spawns this script, so the crawler runs in Node where the
  * guard, the DNS check and the request limit live. It prints one CrawlResult as
- * JSON. It writes nothing to the database.
+ * JSON, or NDJSON progress + result events when `streamProgress` is true.
  */
 
 import { crawl } from "./crawler.ts";
@@ -25,6 +25,11 @@ let input: {
   sameOriginOnly?: boolean;
   limiterPerMinute?: number;
   dynamic?: boolean;
+  streamProgress?: boolean;
+  includeRobotsAndSitemap?: boolean;
+  includePaths?: string[];
+  excludePaths?: string[];
+  loginFlow?: import("../net/playwrightAdapter.ts").LoginFlowProfile;
   headers?: Record<string, string>;
   cookies?: Array<{ name: string; value: string }>;
 };
@@ -33,6 +38,17 @@ try {
 } catch {
   process.stderr.write("Bad crawl input.\n");
   process.exit(2);
+}
+
+const controller = new AbortController();
+if (input.streamProgress === true) {
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => {
+    if (chunk.includes("cancel")) {
+      controller.abort();
+    }
+  });
+  process.stdin.resume();
 }
 
 try {
@@ -45,10 +61,25 @@ try {
     sameOriginOnly: input.sameOriginOnly,
     limiterPerMinute: input.limiterPerMinute,
     dynamic: input.dynamic === true,
+    includeRobotsAndSitemap: input.includeRobotsAndSitemap,
+    includePaths: input.includePaths,
+    excludePaths: input.excludePaths,
+    loginFlow: input.loginFlow,
     headers: input.headers,
     cookies: input.cookies,
+    signal: controller.signal,
+    onProgress:
+      input.streamProgress === true
+        ? (progress) => {
+            process.stdout.write(`${JSON.stringify({ type: "progress", progress })}\n`);
+          }
+        : undefined,
   });
-  process.stdout.write(JSON.stringify(result));
+  if (input.streamProgress === true) {
+    process.stdout.write(`${JSON.stringify({ type: "result", result })}\n`);
+  } else {
+    process.stdout.write(JSON.stringify(result));
+  }
   process.exit(0);
 } catch (error) {
   process.stderr.write(error instanceof Error ? error.message : String(error));

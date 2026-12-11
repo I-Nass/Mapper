@@ -98,3 +98,29 @@ export function isRouteCandidate(value: string): boolean {
 export function selectRouteCandidates(values: readonly string[]): string[] {
   return [...new Set(values.filter(isRouteCandidate))];
 }
+
+/** Match a URL pathname against a simple glob pattern (* and **). */
+export function matchesPathGlob(path: string, pattern: string): boolean {
+  const clean = pattern.trim();
+  if (clean === "") return false;
+  const escaped = clean
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*/g, ".*")
+    .replace(/\*/g, "[^/]*");
+  return new RegExp(`^${escaped}$`, "i").test(path);
+}
+
+/** True when a path satisfies optional include/exclude glob lists. */
+export function isPathInScope(
+  path: string,
+  includePaths?: readonly string[],
+  excludePaths?: readonly string[],
+): boolean {
+  if (excludePaths !== undefined && excludePaths.some((pat) => matchesPathGlob(path, pat))) {
+    return false;
+  }
+  if (includePaths !== undefined && includePaths.length > 0) {
+    return includePaths.some((pat) => matchesPathGlob(path, pat));
+  }
+  return true;
+}

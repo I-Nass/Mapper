@@ -19,6 +19,8 @@ export const SOURCE_LABELS: Record<RouteNode["source"], string> = {
   "js-route": "JS",
   manifest: "Manifest",
   browser: "Browser",
+  robots: "robots.txt",
+  sitemap: "Sitemap",
 };
 
 function badge(confidence: RouteNode["confidence"]): string {

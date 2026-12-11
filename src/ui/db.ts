@@ -3,14 +3,23 @@ import type { Database } from "../core/db/migrate.ts";
 import sql0001 from "../core/db/migrations/0001_initial.sql?raw";
 import sql0002 from "../core/db/migrations/0002_local_scope.sql?raw";
 import sql0003 from "../core/db/migrations/0003_recon_artifacts.sql?raw";
+import sql0004 from "../core/db/migrations/0004_finding_reveal.sql?raw";
+import sql0005 from "../core/db/migrations/0005_finding_triage.sql?raw";
 
 const MIGRATIONS: readonly { version: number; name: string; sql: string }[] = [
   { version: 1, name: "0001_initial", sql: sql0001 },
   { version: 2, name: "0002_local_scope", sql: sql0002 },
   { version: 3, name: "0003_recon_artifacts", sql: sql0003 },
+  { version: 4, name: "0004_finding_reveal", sql: sql0004 },
+  { version: 5, name: "0005_finding_triage", sql: sql0005 },
 ];
 
 let databasePromise: Promise<Database> | null = null;
+let recoveryWarning: string | null = null;
+
+export function getDatabaseRecoveryWarning(): string | null {
+  return recoveryWarning;
+}
 
 async function openDatabase(): Promise<Database> {
   const db = new PGlite("idb://mapper");
@@ -59,7 +68,11 @@ async function openDatabase(): Promise<Database> {
 
 export function getDatabase(): Promise<Database> {
   if (databasePromise === null) {
-    databasePromise = openDatabase();
+    databasePromise = openDatabase().catch((error) => {
+      const detail = error instanceof Error ? error.message : String(error);
+      recoveryWarning = `Mapper could not open the embedded database. Keep existing data for salvage before resetting. Detail: ${detail}`;
+      throw error;
+    });
   }
   return databasePromise;
 }

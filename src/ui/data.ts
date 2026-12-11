@@ -115,7 +115,14 @@ const RESOURCE_KINDS = new Set<DiscoveredResource["kind"]>([
   "sourcemap",
   "other",
 ]);
-const ROUTE_SOURCES = new Set<DiscoveredRoute["source"]>(["html-link", "js-route", "manifest", "browser"]);
+const ROUTE_SOURCES = new Set<DiscoveredRoute["source"]>([
+  "html-link",
+  "js-route",
+  "manifest",
+  "browser",
+  "robots",
+  "sitemap",
+]);
 const CONFIDENCES = new Set<RouteConfidence>(["observed", "reconstructed", "partial", "inferred", "unavailable"]);
 const COMPONENT_ORIGINS = new Set<DiscoveredComponent["origin"]>(["js-identifier", "css-class", "html-element"]);
 const SEVERITIES = new Set<DiscoveredFinding["severity"]>(["info", "low", "medium", "high"]);

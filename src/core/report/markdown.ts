@@ -1,0 +1,82 @@
+import { buildScopeSection, SCOPE_BANNER_TEXT } from "./scope.ts";
+import type { ReportInput } from "./types.ts";
+
+export interface ReportTemplateOptions {
+  engagementTitle?: string;
+  assessor?: string;
+  executiveSummary?: string;
+  includeScope?: boolean;
+  includeDecisions?: boolean;
+  includeArtifacts?: boolean;
+  includeFindings?: boolean;
+}
+
+/** Render a customizable Markdown reconnaissance report. */
+export function renderMarkdownReport(input: ReportInput, template: ReportTemplateOptions = {}): string {
+  const title = template.engagementTitle?.trim() || `Mapper Reconnaissance Report — ${input.target.url}`;
+  const includeScope = template.includeScope !== false;
+  const includeDecisions = template.includeDecisions !== false;
+  const includeArtifacts = template.includeArtifacts !== false;
+  const includeFindings = template.includeFindings !== false;
+
+  const scope = buildScopeSection(input);
+  const lines: string[] = [`# ${title}`, ""];
+
+  if (scope.banner) {
+    lines.push(`> **WARNING:** ${SCOPE_BANNER_TEXT}`, "");
+  }
+
+  lines.push(`- **Target:** ${input.target.url}`);
+  lines.push(`- **Started:** ${input.session.startedAt}`);
+  if (template.assessor?.trim()) {
+    lines.push(`- **Assessor:** ${template.assessor.trim()}`);
+  }
+  lines.push("");
+
+  if (template.executiveSummary?.trim()) {
+    lines.push("## Executive Summary", "", template.executiveSummary.trim(), "");
+  }
+
+  if (includeScope) {
+    lines.push("## Assessment Scope", "");
+    for (const row of scope.rows) {
+      lines.push(`- **${row.label}:** ${row.value}`);
+    }
+    lines.push("");
+  }
+
+  const decisions = input.decisions ?? [];
+  if (includeDecisions && decisions.length > 0) {
+    lines.push("## Scope Decisions", "", "| Decision | URL | Class | Reason |", "|---|---|---|---|");
+    for (const d of decisions.slice(0, 100)) {
+      lines.push(`| ${d.decision} | ${d.url} | ${d.addressClass ?? "—"} | ${d.reason} |`);
+    }
+    lines.push("");
+  }
+
+  const artifacts = input.artifacts;
+  if (includeArtifacts && artifacts !== undefined) {
+    lines.push(
+      "## Discovered Artifacts",
+      "",
+      `- **Routes:** ${artifacts.routes.length}`,
+      `- **Resources:** ${artifacts.resources.length}`,
+      `- **Technologies:** ${artifacts.technologies.map((t) => t.name).join(", ") || "none"}`,
+      "",
+    );
+  }
+
+  if (includeFindings && artifacts !== undefined) {
+    lines.push(`## Findings (${artifacts.findings.length})`, "");
+    if (artifacts.findings.length === 0) {
+      lines.push("No exposure findings recorded.", "");
+    } else {
+      for (const f of artifacts.findings) {
+        lines.push(`- **[${f.severity.toUpperCase()}] ${f.title}** (${f.category})${f.evidence ? ` — \`${f.evidence}\`` : ""}`);
+      }
+      lines.push("");
+    }
+  }
+
+  return lines.join("\n");
+}

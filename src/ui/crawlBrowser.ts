@@ -10,8 +10,10 @@
 
 import { analyseExposure } from "../core/exposure/detect.ts";
 import { parseCss } from "../core/discovery/parseCss.ts";
+import { extractApiEndpoints, type DiscoveredEndpoint } from "../core/discovery/parseEndpoints.ts";
 import { parseJs } from "../core/discovery/parseJs.ts";
 import { parseManifest } from "../core/discovery/parseManifest.ts";
+import { parseSourceMap, type UnpackedSourceMap } from "../core/discovery/parseSourceMap.ts";
 import {
   classifyRendering,
   summariseRendering,
@@ -19,9 +21,10 @@ import {
 } from "../core/rendering/classify.ts";
 import { parseHtml } from "../core/scan/parseHtml.ts";
 import { evaluateTarget } from "../core/scope/policy.ts";
-import { DEFAULT_MODE, resolveCrawlMode, selectRouteCandidates, type DiscoveryMode } from "../core/discovery/modes.ts";
+import { DEFAULT_MODE, isPathInScope, resolveCrawlMode, selectRouteCandidates, type DiscoveryMode } from "../core/discovery/modes.ts";
 import { canonicalizeUrl } from "../core/discovery/url.ts";
 import type {
+  CrawlProgress,
   CrawlResult,
   DiscoveredComponent,
   DiscoveredRelationship,
@@ -41,18 +44,34 @@ export interface CrawlRunOptions {
   mode?: DiscoveryMode;
   maxDepth?: number;
   maxPages?: number;
+  limiterPerMinute?: number;
   sameOriginOnly?: boolean;
+  includeRobotsAndSitemap?: boolean;
+  includePaths?: string[];
+  excludePaths?: string[];
+  loginFlow?: import("../core/net/playwrightAdapter.ts").LoginFlowProfile;
   auth?: ScanAuth;
   /** Ask the desktop shell to render the start route with a headless browser when installed. */
   dynamic?: boolean;
   /** Test hook. Default is the global fetch. */
   fetchImpl?: typeof fetch;
+  /** Live progress callback. */
+  onProgress?: (progress: CrawlProgress) => void;
+  /** Abort signal to cancel an in-flight crawl. */
+  signal?: AbortSignal;
 }
 
 /** The operator's discovery choice, carried from the form to the crawl call. */
 export interface CrawlChoice {
   mode: DiscoveryMode;
   maxDepth?: number;
+  maxPages?: number;
+  limiterPerMinute?: number;
+  sameOriginOnly?: boolean;
+  includeRobotsAndSitemap?: boolean;
+  includePaths?: string[];
+  excludePaths?: string[];
+  loginFlow?: import("../core/net/playwrightAdapter.ts").LoginFlowProfile;
 }
 
 function normalizeUrl(raw: string): string | null {
@@ -162,6 +181,20 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
   const headers: Record<string, string> = {};
   const pages: CrawlResult["pages"] = [];
   const renderingRoutes = new Map<string, RenderingClassification>();
+  const endpoints: DiscoveredEndpoint[] = [];
+  const endpointKeys = new Set<string>();
+  const sourceMaps: UnpackedSourceMap[] = [];
+  let cancelled = false;
+
+  const recordEndpoints = (items: readonly DiscoveredEndpoint[]): void => {
+    for (const item of items) {
+      const key = `${item.kind}|${item.method}|${item.url}`;
+      if (!endpointKeys.has(key)) {
+        endpointKeys.add(key);
+        endpoints.push(item);
+      }
+    }
+  };
   let resourceFetches = 0;
 
   const addRoute = (route: DiscoveredRoute): void => {
@@ -329,10 +362,44 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
           enqueue(absolute, pageDepth + 1, pagePath);
         }
       }
+      recordEndpoints(extractApiEndpoints({ js: result.body, sourceUrl: resource.url }));
       if (parsed.sourceMappingUrl !== null) {
         const absolute = safeResolve(parsed.sourceMappingUrl, resource.url);
         if (absolute !== null) {
-          addResource({ url: absolute, kind: "sourcemap", contentType: null, bytes: null, sha256: null });
+          const mapResource: DiscoveredResource = {
+            url: absolute,
+            kind: "sourcemap",
+            contentType: null,
+            bytes: null,
+            sha256: null,
+          };
+          addResource(mapResource);
+          await fetchResource(mapResource, pagePath, pageDepth);
+        }
+      }
+    }
+
+    if (resource.kind === "sourcemap") {
+      const unpacked = parseSourceMap(result.body, resource.url);
+      if (unpacked !== null) {
+        sourceMaps.push(unpacked);
+        for (const comp of unpacked.components) {
+          addComponent({
+            name: comp,
+            origin: "js-identifier",
+            sourceResourceUrl: resource.url,
+            confidence: "reconstructed",
+          });
+        }
+        for (const routePath of unpacked.routes) {
+          addRoute({
+            path: routePath,
+            depth: pageDepth + 1,
+            parentPath: pagePath,
+            observed: false,
+            source: "js-route",
+            confidence: "inferred",
+          });
         }
       }
     }
@@ -359,6 +426,9 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
     if (depth > maxDepth) {
       return;
     }
+    if (depth > 0 && !isPathInScope(pathOf(rawUrl), options.includePaths, options.excludePaths)) {
+      return;
+    }
     const key = canonicalizeUrl(rawUrl) ?? rawUrl;
     if (queued.has(key)) {
       return;
@@ -368,6 +438,10 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
   };
 
   while (queue.length > 0 && pages.length < maxPages) {
+    if (options.signal?.aborted) {
+      cancelled = true;
+      break;
+    }
     const entry = queue.shift();
     if (entry === undefined) {
       break;
@@ -376,6 +450,13 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
       continue;
     }
     fetchedPages.add(entry.url);
+    options.onProgress?.({
+      pagesCrawled: pages.length,
+      queueSize: queue.length,
+      currentUrl: entry.url,
+      routesFound: routes.size,
+      resourcesFound: resources.size,
+    });
 
     if (!allowed(entry.url)) {
       errors.push({ url: entry.url, message: "Blocked by the scope policy." });
@@ -393,6 +474,7 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
 
     const pagePath = pathOf(result.url);
     renderingRoutes.set(pagePath, classifyRendering({ html: result.body, url: result.url }));
+    recordEndpoints(extractApiEndpoints({ forms: parsedPage.forms, sourceUrl: result.url }));
     addRoute({
       path: pagePath,
       depth: entry.depth,
@@ -481,7 +563,17 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
     mode,
     bodies: cappedBodies(bodies),
     rendering: { summary: summariseRendering(rendering), routes: rendering, dynamic: false },
+    endpoints,
+    sourceMaps,
+    ...(cancelled ? { cancelled: true } : {}),
   };
+}
+
+interface ElectronCrawlApi {
+  crawl?: (payload: unknown) => Promise<CrawlResult>;
+  startCrawl?: (payload: unknown) => Promise<CrawlResult>;
+  cancelCrawl?: (crawlId: string) => Promise<boolean>;
+  onCrawlProgress?: (listener: (data: { crawlId: string; progress: CrawlProgress }) => void) => () => void;
 }
 
 /** Crawl through the desktop shell when it is present, otherwise in the browser. */
@@ -489,21 +581,47 @@ export async function runCrawl(startUrl: string, options: CrawlRunOptions): Prom
   const api =
     typeof window === "undefined"
       ? undefined
-      : (window as unknown as { electronAPI?: { crawl?: (payload: unknown) => Promise<CrawlResult> } }).electronAPI;
+      : (window as unknown as { electronAPI?: ElectronCrawlApi }).electronAPI;
+
+  const payload = {
+    requestedUrl: startUrl,
+    localScope: options.localScope === true,
+    localScopeReason: options.localScopeReason ?? null,
+    mode: options.mode,
+    maxDepth: options.maxDepth,
+    maxPages: options.maxPages,
+    limiterPerMinute: options.limiterPerMinute,
+    sameOriginOnly: options.sameOriginOnly,
+    includeRobotsAndSitemap: options.includeRobotsAndSitemap,
+    includePaths: options.includePaths,
+    excludePaths: options.excludePaths,
+    loginFlow: options.loginFlow,
+    dynamic: options.dynamic === true,
+    headers: options.auth?.headers,
+    cookies: options.auth?.cookies,
+  };
+
+  if (api?.startCrawl !== undefined) {
+    const crawlId = `crawl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const unsubscribe = api.onCrawlProgress?.((event) => {
+      if (event.crawlId === crawlId) {
+        options.onProgress?.(event.progress);
+      }
+    });
+    const onAbort = () => {
+      void api.cancelCrawl?.(crawlId);
+    };
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      return await api.startCrawl({ ...payload, crawlId });
+    } finally {
+      unsubscribe?.();
+      options.signal?.removeEventListener("abort", onAbort);
+    }
+  }
 
   if (api?.crawl !== undefined) {
-    return api.crawl({
-      requestedUrl: startUrl,
-      localScope: options.localScope === true,
-      localScopeReason: options.localScopeReason ?? null,
-      mode: options.mode,
-      maxDepth: options.maxDepth,
-      maxPages: options.maxPages,
-      sameOriginOnly: options.sameOriginOnly,
-      dynamic: options.dynamic === true,
-      headers: options.auth?.headers,
-      cookies: options.auth?.cookies,
-    });
+    return api.crawl(payload);
   }
 
   return crawlInBrowser(startUrl, options);

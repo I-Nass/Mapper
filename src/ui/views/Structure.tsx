@@ -10,8 +10,11 @@ import type {
   RouteSource,
 } from "../../core/structure/hierarchy.ts";
 import { buildRouteTree, classifyPath, flattenTree, toGraph } from "../../core/structure/hierarchy.ts";
+import { layoutLayers } from "../../core/structure/graph.ts";
+import { exportGraphSvg, exportTreeJson, exportTreeMermaid } from "../../core/structure/export.ts";
 import type { StructureSearch } from "../../core/structure/search.ts";
 import { EMPTY_SEARCH, isSearchActive, matchingIds } from "../../core/structure/search.ts";
+import { downloadFile } from "../download.ts";
 import type { SessionView } from "../session.ts";
 import { KIND_LABELS, RouteTree, SOURCE_LABELS } from "../components/RouteTree.tsx";
 import { StructureGraph } from "../components/StructureGraph.tsx";
@@ -25,7 +28,7 @@ interface StructureProps {
 }
 
 const KINDS: RouteKind[] = ["view", "query", "asset", "other"];
-const SOURCES: RouteSource[] = ["html-link", "js-route", "manifest", "browser"];
+const SOURCES: RouteSource[] = ["html-link", "js-route", "manifest", "browser", "robots", "sitemap"];
 const CONFIDENCES: Confidence[] = ["observed", "reconstructed", "partial", "inferred", "unavailable"];
 
 function toggle<T>(list: T[], value: T): T[] {
@@ -57,6 +60,7 @@ function SearchChip({
 
 export function Structure({ session, crawl, scanning, onSelect }: StructureProps) {
   const [view, setView] = useState<"tree" | "graph" | "3d">("tree");
+  const [groupBy, setGroupBy] = useState<"hierarchy" | "confidence" | "source">("hierarchy");
   const [selected, setSelected] = useState<string | null>(null);
   const [hideAssets, setHideAssets] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -106,6 +110,39 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
 
   const selectedRendering =
     chosen === null ? null : (crawl?.rendering?.routes[chosen.path] ?? null);
+
+  const selectedStatus = useMemo(() => {
+    if (chosen === null || crawl === null) return null;
+    const match = crawl.pages.find((p) => {
+      try {
+        return new URL(p.url).pathname === chosen.path;
+      } catch {
+        return p.url === chosen.path;
+      }
+    });
+    return match?.status ?? null;
+  }, [chosen, crawl]);
+
+  const selectedRelationships = useMemo(() => {
+    if (chosen === null || crawl === null) return { incoming: [], outgoing: [] };
+    return {
+      incoming: crawl.relationships.filter((r) => r.toRef === chosen.path),
+      outgoing: crawl.relationships.filter((r) => r.fromRef === chosen.path),
+    };
+  }, [chosen, crawl]);
+
+  const groupedTreeNodes = useMemo(() => {
+    if (tree === null || groupBy === "hierarchy") return null;
+    const flat = flattenTree(tree);
+    const groups = new Map<string, RouteNode[]>();
+    for (const node of flat) {
+      const key = groupBy === "confidence" ? node.confidence : SOURCE_LABELS[node.source] ?? node.source;
+      const list = groups.get(key) ?? [];
+      list.push(node);
+      groups.set(key, list);
+    }
+    return [...groups.entries()];
+  }, [tree, groupBy]);
 
   useEffect(() => {
     if (!focus) {
@@ -201,6 +238,33 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
             <button type="button" className={`button ${view === "3d" ? "button-primary" : "button-secondary"}`} onClick={() => changeView("3d")}>
               3D view
             </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => downloadFile("mapper-structure.mmd", [exportTreeMermaid(tree)], "text/plain")}
+            >
+              Export Mermaid
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => downloadFile("mapper-structure.json", [exportTreeJson(tree)], "application/json")}
+            >
+              Export JSON
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() =>
+                downloadFile(
+                  "mapper-structure.svg",
+                  [exportGraphSvg(visible, layoutLayers(visible.nodes, visible.edges))],
+                  "image/svg+xml",
+                )
+              }
+            >
+              Export SVG
+            </button>
           </div>
 
           <div className="structure-options">
@@ -208,6 +272,21 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
               <input type="checkbox" checked={hideAssets} onChange={(event) => setHideAssets(event.target.checked)} />
               Hide asset paths (images, scripts, styles)
             </label>
+
+            {view === "tree" ? (
+              <label className="structure-filter">
+                Group tree by{" "}
+                <select
+                  aria-label="Group tree by"
+                  value={groupBy}
+                  onChange={(e) => setGroupBy(e.target.value as "hierarchy" | "confidence" | "source")}
+                >
+                  <option value="hierarchy">Hierarchy</option>
+                  <option value="confidence">Confidence</option>
+                  <option value="source">Discovery source</option>
+                </select>
+              </label>
+            ) : null}
 
             {graphView ? (
               <label className="structure-depth">
@@ -287,7 +366,34 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
 
           <div className="structure-layout">
             <div className="structure-main">
-              {view === "tree" ? <RouteTree nodes={[tree]} selected={selected} onSelect={handleSelect} /> : null}
+              {view === "tree" && groupBy === "hierarchy" ? (
+                <RouteTree nodes={[tree]} selected={selected} onSelect={handleSelect} />
+              ) : null}
+              {view === "tree" && groupBy !== "hierarchy" && groupedTreeNodes !== null ? (
+                <div className="grouped-routes">
+                  {groupedTreeNodes.map(([groupName, groupNodes]) => (
+                    <div key={groupName} className="route-group">
+                      <h3>
+                        {groupName} ({groupNodes.length})
+                      </h3>
+                      <ul className="result-list">
+                        {groupNodes.map((node) => (
+                          <li key={`${groupName}-${node.path}`}>
+                            <button
+                              type="button"
+                              className={`link-button ${selected === node.path ? "route-selected" : ""}`}
+                              onClick={() => handleSelect(node)}
+                            >
+                              {node.path}
+                            </button>{" "}
+                            <span className={`confidence-badge confidence-${node.confidence}`}>{node.confidence}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               {view === "graph" ? (
                 <StructureGraph
                   nodes={visible.nodes}
@@ -330,8 +436,29 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
                   )}
                   <p>
                     Confidence: <strong>{chosen.confidence}</strong>
+                    {selectedStatus !== null ? ` · HTTP ${selectedStatus}` : ""}
                   </p>
                   <p>{chosen.observed ? "Observed directly." : "Inferred from evidence. Mapper does not claim it was visited."}</p>
+                  {selectedRelationships.outgoing.length > 0 || selectedRelationships.incoming.length > 0 ? (
+                    <div className="rendering-note">
+                      <p>
+                        Relationships: {selectedRelationships.incoming.length} incoming ·{" "}
+                        {selectedRelationships.outgoing.length} outgoing
+                      </p>
+                      <ul className="result-list">
+                        {selectedRelationships.outgoing.slice(0, 8).map((rel, idx) => (
+                          <li key={`out-${idx}`}>
+                            → {rel.toRef} ({rel.kind})
+                          </li>
+                        ))}
+                        {selectedRelationships.incoming.slice(0, 8).map((rel, idx) => (
+                          <li key={`in-${idx}`}>
+                            ← {rel.fromRef} ({rel.kind})
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                   {selectedRendering === null ? (
                     <p className="panel-note">Rendering: not estimated for this route (it was not fetched).</p>
                   ) : (

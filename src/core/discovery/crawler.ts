@@ -15,7 +15,7 @@ import {
   type AddressResolver,
   type GuardCheck,
 } from "../net/guard.ts";
-import { isPlaywrightAvailable, renderGuarded } from "../net/playwrightAdapter.ts";
+import { isPlaywrightAvailable, renderGuarded, type LoginFlowProfile } from "../net/playwrightAdapter.ts";
 import { analyseExposure } from "../exposure/detect.ts";
 import {
   classifyRendering,
@@ -25,9 +25,12 @@ import {
 } from "../rendering/classify.ts";
 import { parseHtml } from "../scan/parseHtml.ts";
 import { parseCss } from "./parseCss.ts";
+import { extractApiEndpoints, type DiscoveredEndpoint } from "./parseEndpoints.ts";
 import { parseJs } from "./parseJs.ts";
 import { parseManifest } from "./parseManifest.ts";
-import { DEFAULT_MODE, resolveCrawlMode, selectRouteCandidates, type DiscoveryMode } from "./modes.ts";
+import { parseRobotsTxt, parseSitemapXml } from "./parseRobotsSitemap.ts";
+import { parseSourceMap, type UnpackedSourceMap } from "./parseSourceMap.ts";
+import { DEFAULT_MODE, isPathInScope, resolveCrawlMode, selectRouteCandidates, type DiscoveryMode } from "./modes.ts";
 import { canonicalizeUrl } from "./url.ts";
 
 export type RouteConfidence = "observed" | "reconstructed" | "partial" | "inferred" | "unavailable";
@@ -37,8 +40,16 @@ export interface DiscoveredRoute {
   depth: number;
   parentPath: string | null;
   observed: boolean;
-  source: "html-link" | "js-route" | "manifest" | "browser";
+  source: "html-link" | "js-route" | "manifest" | "browser" | "robots" | "sitemap";
   confidence: RouteConfidence;
+}
+
+export interface CrawlProgress {
+  pagesCrawled: number;
+  queueSize: number;
+  currentUrl: string;
+  routesFound: number;
+  resourcesFound: number;
 }
 
 export interface DiscoveredResource {
@@ -72,6 +83,7 @@ export interface DiscoveredFinding {
   redacted: boolean;
   /** Unredacted match for an on-demand reveal. Never written to a report. */
   reveal: string | null;
+  status?: "open" | "verified" | "false-positive";
 }
 
 export interface CrawlOptions {
@@ -98,6 +110,18 @@ export interface CrawlOptions {
    * unchanged; this only adds a dynamic observation (Section 6.3).
    */
   dynamic?: boolean;
+  /** Optional progress callback invoked before each page fetch. */
+  onProgress?: (progress: CrawlProgress) => void;
+  /** Optional abort signal to cancel an in-flight crawl cleanly. */
+  signal?: AbortSignal;
+  /** Fetch /robots.txt and /sitemap.xml before crawling. Default true. */
+  includeRobotsAndSitemap?: boolean;
+  /** Optional glob patterns of pathnames to include (e.g. ["/app/*"]). */
+  includePaths?: string[];
+  /** Optional glob patterns of pathnames to exclude (e.g. ["/logout", "/static/*"]). */
+  excludePaths?: string[];
+  /** Optional Playwright login flow (held in memory only). */
+  loginFlow?: LoginFlowProfile;
 }
 
 export interface CrawlResult {
@@ -119,13 +143,25 @@ export interface CrawlResult {
    * reconstruction preview. Never stored in the database.
    */
   bodies?: Record<string, string>;
-  /** Evidence based rendering estimate per route, with a session summary (Section 6.4). */
+  /**
+   * Evidence based rendering estimate per route, with a session summary (Section 6.4).
+   */
   rendering?: {
     summary: RenderingSummary;
     routes: Record<string, RenderingClassification>;
     /** True when a headless browser observed the post-JavaScript DOM. */
     dynamic: boolean;
   };
+  /** Discovered API, GraphQL, WebSocket, and form endpoints. */
+  endpoints?: DiscoveredEndpoint[];
+  /** Unpacked source maps (original sources, components, and inferred routes). */
+  sourceMaps?: UnpackedSourceMap[];
+  /** Base64 PNG screenshots captured by Playwright, keyed by route path. */
+  screenshots?: Record<string, string>;
+  /** Static HTML bodies before Playwright dynamic rendering, keyed by route path. */
+  staticBodies?: Record<string, string>;
+  /** True when the crawl was cancelled before finishing the queue. */
+  cancelled?: boolean;
 }
 
 interface QueueEntry {
@@ -233,6 +269,22 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const errors: Array<{ url: string; message: string }> = [];
   const pages: CrawlResult["pages"] = [];
   const renderingRoutes = new Map<string, RenderingClassification>();
+  const endpoints: DiscoveredEndpoint[] = [];
+  const endpointKeys = new Set<string>();
+  const sourceMaps: UnpackedSourceMap[] = [];
+  const screenshots: Record<string, string> = {};
+  const staticBodies: Record<string, string> = {};
+  let cancelled = false;
+
+  const recordEndpoints = (items: readonly DiscoveredEndpoint[]): void => {
+    for (const item of items) {
+      const key = `${item.kind}|${item.method}|${item.url}`;
+      if (!endpointKeys.has(key)) {
+        endpointKeys.add(key);
+        endpoints.push(item);
+      }
+    }
+  };
   /** Content hash -> the first URL that carried it, for duplicate-state handling. */
   const seenContent = new Map<string, string>();
   let resourceFetches = 0;
@@ -245,6 +297,9 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     }
     const normalized = normalizeUrl(rawUrl);
     if (normalized === null) {
+      return;
+    }
+    if (depth > 0 && !isPathInScope(pathOf(normalized), options.includePaths, options.excludePaths)) {
       return;
     }
     const key = canonicalizeUrl(normalized) ?? normalized;
@@ -415,14 +470,49 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
             enqueue(absolute, page.depth + 1, resourcePath);
           }
         }
+        recordEndpoints(extractApiEndpoints({ js: result.body, sourceUrl: resource.url }));
         if (parsed.sourceMappingUrl !== null) {
-          addResource({
-            url: new URL(parsed.sourceMappingUrl, resource.url).toString(),
+          const mapUrl = new URL(parsed.sourceMappingUrl, resource.url).toString();
+          const mapResource: DiscoveredResource = {
+            url: mapUrl,
             kind: "sourcemap",
             contentType: null,
             bytes: null,
             sha256: null,
-          });
+          };
+          addResource(mapResource);
+          await fetchResource(mapResource, page);
+        }
+      }
+
+      if (resource.kind === "sourcemap") {
+        const unpacked = parseSourceMap(result.body, resource.url);
+        if (unpacked !== null) {
+          sourceMaps.push(unpacked);
+          for (const comp of unpacked.components) {
+            addComponent({
+              name: comp,
+              origin: "js-identifier",
+              sourceResourceUrl: resource.url,
+              confidence: "reconstructed",
+            });
+          }
+          for (const routePath of unpacked.routes) {
+            addRoute({
+              path: routePath,
+              depth: page.depth + 1,
+              parentPath: pathOf(resource.url),
+              observed: false,
+              source: "js-route",
+              confidence: "inferred",
+            });
+            if (preset.jsCrawl) {
+              const absolute = resolveUrl(routePath, resource.url);
+              if (absolute !== null && (!sameOriginOnly || new URL(absolute).origin === startOrigin)) {
+                enqueue(absolute, page.depth + 1, pathOf(resource.url));
+              }
+            }
+          }
         }
       }
 
@@ -458,12 +548,97 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     }
   };
 
+  // Best-effort discovery of robots.txt and sitemap.xml on the target origin.
+  const tryDiscoveryFile = async (fileUrl: string): Promise<string | null> => {
+    try {
+      const res = await secureFetch(fileUrl, {
+        localScope: options.localScope === true,
+        localScopeReason: options.localScopeReason ?? null,
+        resolver: options.resolver,
+        limiter,
+        headers: options.headers,
+        cookies: options.cookies,
+      });
+      checks.push(...res.checks);
+      if (res.status >= 200 && res.status < 300 && res.body.trim() !== "") {
+        return res.body;
+      }
+    } catch {
+      // Missing or blocked discovery file is non-fatal.
+    }
+    return null;
+  };
+
+  const sitemapQueue: string[] = [`${startOrigin}/sitemap.xml`];
+  const robotsBody = options.includeRobotsAndSitemap === false ? null : await tryDiscoveryFile(`${startOrigin}/robots.txt`);
+  if (robotsBody !== null) {
+    addResource({
+      url: `${startOrigin}/robots.txt`,
+      kind: "other",
+      contentType: "text/plain",
+      bytes: Buffer.byteLength(robotsBody, "utf8"),
+      sha256: sha256(robotsBody),
+    });
+    const parsedRobots = parseRobotsTxt(robotsBody);
+    for (const p of parsedRobots.paths) {
+      addRoute({
+        path: p,
+        depth: 1,
+        parentPath: "/",
+        observed: false,
+        source: "robots",
+        confidence: "inferred",
+      });
+      const abs = resolveUrl(p, startOrigin);
+      if (abs !== null && (!sameOriginOnly || new URL(abs).origin === startOrigin)) {
+        enqueue(abs, 1, "/");
+      }
+    }
+    for (const sm of parsedRobots.sitemaps) {
+      if (!sameOriginOnly || new URL(sm).origin === startOrigin) {
+        if (!sitemapQueue.includes(sm)) sitemapQueue.push(sm);
+      }
+    }
+  }
+
+  if (options.includeRobotsAndSitemap !== false) {
+    for (const smUrl of sitemapQueue.slice(0, 3)) {
+      const smBody = await tryDiscoveryFile(smUrl);
+      if (smBody === null || !/<\s*(?:urlset|sitemapindex)\b/i.test(smBody)) continue;
+      addResource({
+        url: smUrl,
+        kind: "other",
+        contentType: "application/xml",
+        bytes: Buffer.byteLength(smBody, "utf8"),
+        sha256: sha256(smBody),
+      });
+      const parsedSm = parseSitemapXml(smBody);
+      for (const loc of parsedSm.urls.slice(0, 50)) {
+        if (sameOriginOnly && new URL(loc).origin !== startOrigin) continue;
+        const p = pathOf(loc);
+        addRoute({
+          path: p,
+          depth: 1,
+          parentPath: "/",
+          observed: false,
+          source: "sitemap",
+          confidence: "inferred",
+        });
+        enqueue(loc, 1, "/");
+      }
+    }
+  }
+
   // In the deep mode, a headless browser reads each page and its links join the
   // same frontier. Bounded so a large site cannot render without limit.
   const playwrightReady = preset.renderCrawl ? await isPlaywrightAvailable() : false;
   let renderBudget = playwrightReady ? 5 : 0;
 
   while (queue.length > 0 && pages.length < maxPages) {
+    if (options.signal?.aborted) {
+      cancelled = true;
+      break;
+    }
     const entry = queue.shift();
     if (entry === undefined) {
       break;
@@ -472,6 +647,13 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       continue;
     }
     fetchedPages.add(entry.url);
+    options.onProgress?.({
+      pagesCrawled: pages.length,
+      queueSize: queue.length,
+      currentUrl: entry.url,
+      routesFound: routes.size,
+      resourcesFound: resourceUrls.size,
+    });
 
     let data: PageData;
     try {
@@ -560,11 +742,21 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
           localScopeReason: options.localScopeReason ?? null,
           resolver: options.resolver,
           limiter,
+          headers: options.headers,
+          cookies: options.cookies,
+          screenshot: true,
+          loginFlow: options.loginFlow,
         });
         checks.push(...rendered.checks);
+        if (rendered.screenshotBase64 !== null) {
+          screenshots[pathOf(rendered.finalUrl)] = rendered.screenshotBase64;
+        }
         if (rendered.html.trim() !== "") {
-          bodies.set(rendered.finalUrl, rendered.html);
           const renderedPath = pathOf(rendered.finalUrl);
+          if (staticBodies[renderedPath] === undefined) {
+            staticBodies[renderedPath] = data.body.slice(0, MAX_BODY_CHARS);
+          }
+          bodies.set(rendered.finalUrl, rendered.html);
           const observed = classifyRendering({ html: rendered.html, url: rendered.finalUrl });
           renderingRoutes.set(renderedPath, {
             ...observed,
@@ -581,6 +773,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
 
     const parsed = parseHtml(data.body, data.url);
     recordLinks(parsed.links, data.depth + 1, pagePath);
+    recordEndpoints(extractApiEndpoints({ forms: parsed.forms, sourceUrl: data.url }));
 
     for (const resource of parsed.resources) {
       const discovered: DiscoveredResource = {
@@ -636,13 +829,27 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         localScopeReason: options.localScopeReason ?? null,
         resolver: options.resolver,
         limiter,
+        headers: options.headers,
+        cookies: options.cookies,
+        screenshot: true,
+        loginFlow: options.loginFlow,
       });
       checks.push(...rendered.checks);
       dynamic = true;
+      if (rendered.screenshotBase64 !== null) {
+        screenshots[pathOf(rendered.finalUrl)] = rendered.screenshotBase64;
+      }
       if (rendered.html.trim() !== "") {
+        const renderedPath = pathOf(rendered.finalUrl);
+        if (staticBodies[renderedPath] === undefined) {
+          const existingStatic = bodies.get(rendered.finalUrl) ?? bodies.get(start);
+          if (existingStatic !== undefined) {
+            staticBodies[renderedPath] = existingStatic.slice(0, MAX_BODY_CHARS);
+          }
+        }
         const observed = classifyRendering({ html: rendered.html, url: rendered.finalUrl });
         bodies.set(rendered.finalUrl, rendered.html);
-        renderingRoutes.set(pathOf(rendered.finalUrl), {
+        renderingRoutes.set(renderedPath, {
           ...observed,
           confidence: "observed",
           evidence: ["Observed the post-JavaScript DOM in a headless browser.", ...observed.evidence],
@@ -675,5 +882,10 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     duplicates: duplicateCount,
     bodies: cappedBodies(bodies),
     rendering: { summary: summariseRendering(rendering), routes: rendering, dynamic },
+    endpoints,
+    sourceMaps,
+    screenshots: Object.keys(screenshots).length > 0 ? screenshots : undefined,
+    staticBodies: Object.keys(staticBodies).length > 0 ? staticBodies : undefined,
+    ...(cancelled ? { cancelled: true } : {}),
   };
 }

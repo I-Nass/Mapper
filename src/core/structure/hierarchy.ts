@@ -18,7 +18,7 @@ export type Confidence = RouteConfidence;
 export type RouteKind = "view" | "query" | "asset" | "other";
 
 /** How a route was discovered. A bare path prefix has no source of its own. */
-export type RouteSource = "html-link" | "js-route" | "manifest" | "browser";
+export type RouteSource = "html-link" | "js-route" | "manifest" | "browser" | "robots" | "sitemap";
 
 export interface RouteNode {
   path: string;

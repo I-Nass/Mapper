@@ -28,8 +28,20 @@ export function Technology({ session, result, crawl = null }: TechnologyProps) {
       return true;
     });
 
+    const bodies = crawl?.bodies ?? {};
+    const jsParts: string[] = [];
+    const cssParts: string[] = [];
+    for (const resource of crawl?.resources ?? []) {
+      const text = bodies[resource.url];
+      if (typeof text !== "string") continue;
+      if (resource.kind === "js") jsParts.push(text);
+      if (resource.kind === "css") cssParts.push(text);
+    }
+
     return detectTechnologies({
       html: result?.html,
+      js: jsParts.join("\n"),
+      css: cssParts.join("\n"),
       resources,
     });
   }, [result, crawl]);

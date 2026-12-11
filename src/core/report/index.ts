@@ -23,4 +23,7 @@ export { buildUrlList } from "./urlList.ts";
 export type { UrlListInput } from "./urlList.ts";
 export { compareScope } from "./compare.ts";
 export type { ComparisonRow, ScopeComparison } from "./compare.ts";
+export { renderSarifReport } from "./sarif.ts";
+export { renderMarkdownReport } from "./markdown.ts";
+export type { ReportTemplateOptions } from "./markdown.ts";
 export type { ReportArtifacts, ReportDecision, ReportInput } from "./types.ts";

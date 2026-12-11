@@ -31,7 +31,10 @@ export interface StoredComponent {
   confidence: string;
 }
 
+export type FindingStatus = "open" | "verified" | "false-positive";
+
 export interface StoredFinding {
+  finding_id?: string;
   category: string;
   severity: string;
   title: string;
@@ -39,6 +42,7 @@ export interface StoredFinding {
   evidence: string | null;
   redacted: boolean;
   reveal: string | null;
+  status?: FindingStatus;
 }
 
 export interface SessionArtifacts {
@@ -143,7 +147,7 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
     [sessionId],
   );
   const findings = await db.query<StoredFinding>(
-    `select category, severity, title, detail, evidence, redacted, reveal
+    `select finding_id, category, severity, title, detail, evidence, redacted, reveal, status
        from finding where session_id = $1 order by severity desc, title asc`,
     [sessionId],
   );
@@ -154,4 +158,24 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
     components: components.rows,
     findings: findings.rows,
   };
+}
+
+export async function updateFindingStatus(
+  db: Database,
+  sessionId: string,
+  title: string,
+  evidence: string | null,
+  status: FindingStatus,
+): Promise<void> {
+  if (evidence === null) {
+    await db.query(
+      `update finding set status = $1 where session_id = $2 and title = $3 and evidence is null`,
+      [status, sessionId, title],
+    );
+  } else {
+    await db.query(
+      `update finding set status = $1 where session_id = $2 and title = $3 and evidence = $4`,
+      [status, sessionId, title, evidence],
+    );
+  }
 }

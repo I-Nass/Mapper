@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { FirstRunNote } from "./components/FirstRunNote.tsx";
 import { StatusBar } from "./components/StatusBar.tsx";
@@ -8,9 +8,11 @@ import { markFirstRunSeen, shouldShowFirstRunNote } from "./firstRun.ts";
 import { Help } from "./views/Help.tsx";
 import { runScan, type ScanAuth } from "./scanBrowser.ts";
 import { runCrawl, type CrawlChoice } from "./crawlBrowser.ts";
-import type { CrawlResult } from "../core/discovery/crawler.ts";
+import type { CrawlProgress, CrawlResult } from "../core/discovery/crawler.ts";
 import { loadPersistedScan, persistScan } from "./data.ts";
 import { setBrowserScope } from "./guardedFetch.ts";
+import { Endpoints } from "./views/Endpoints.tsx";
+import { Overview } from "./views/Overview.tsx";
 import { Reports } from "./views/Reports.tsx";
 import { ScanHistory } from "./views/ScanHistory.tsx";
 import { SessionView as SessionPanel } from "./views/SessionView.tsx";
@@ -30,16 +32,57 @@ function storageOrNull(): Storage | null {
 
 export function App() {
   const storage = useMemo(storageOrNull, []);
-  const [tab, setTab] = useState<TabId>("new");
+  const [tab, setTab] = useState<TabId>("overview");
   const [session, setSession] = useState<SessionView | null>(null);
   const [sessions, setSessions] = useState<SessionView[]>(() => loadSessions(storage));
   const [firstRun, setFirstRun] = useState(() => shouldShowFirstRunNote(storage));
   const [scanResult, setScanResult] = useState<import("./scanBrowser.ts").ScanResult | null>(null);
   const [crawlResult, setCrawlResult] = useState<CrawlResult | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [crawlProgress, setCrawlProgress] = useState<CrawlProgress | null>(null);
   const [selectedRoute, setSelectedRoute] = useState<string | null>(null);
+  const [compareIds, setCompareIds] = useState<{ beforeId: string | null; afterId: string | null }>({
+    beforeId: null,
+    afterId: null,
+  });
+  const crawlAbortRef = useRef<AbortController | null>(null);
+  const lastStartRef = useRef<{ next: SessionView; auth?: ScanAuth; crawl?: CrawlChoice } | null>(null);
+
+  function handleCancelCrawl() {
+    crawlAbortRef.current?.abort();
+  }
+
+  function handleRerunLast() {
+    if (lastStartRef.current !== null) {
+      const { next, auth, crawl } = lastStartRef.current;
+      handleStart({ ...next, sessionId: `session-${Date.now()}`, startedAt: new Date().toISOString() }, auth, crawl);
+    }
+  }
+
+  function handleDeleteSession(sessionId: string) {
+    setSessions((current) => {
+      const updated = current.filter((entry) => entry.sessionId !== sessionId);
+      saveSessions(storage, updated);
+      return updated;
+    });
+    if (session?.sessionId === sessionId) {
+      setSession(null);
+      setScanResult(null);
+      setCrawlResult(null);
+    }
+  }
+
+  function handleCompareSessions(beforeId: string, afterId: string) {
+    setCompareIds({ beforeId, afterId });
+    setTab("reports");
+  }
 
   function handleStart(next: SessionView, auth?: ScanAuth, crawl?: CrawlChoice) {
+    lastStartRef.current = { next, auth, crawl };
+    crawlAbortRef.current?.abort();
+    const controller = new AbortController();
+    crawlAbortRef.current = controller;
+
     const all = [...sessions, next];
     setSessions(all);
     saveSessions(storage, all);
@@ -47,9 +90,10 @@ export function App() {
     setBrowserScope(next);
     setScanResult(null);
     setCrawlResult(null);
+    setCrawlProgress(null);
     setSelectedRoute(null);
     setScanning(true);
-    setTab("structure");
+    setTab("overview");
 
     void (async () => {
       const [scan, crawled] = await Promise.all([
@@ -64,11 +108,21 @@ export function App() {
           auth,
           mode: crawl?.mode,
           maxDepth: crawl?.maxDepth,
+          maxPages: crawl?.maxPages,
+          limiterPerMinute: crawl?.limiterPerMinute,
+          sameOriginOnly: crawl?.sameOriginOnly,
+          includeRobotsAndSitemap: crawl?.includeRobotsAndSitemap,
+          includePaths: crawl?.includePaths,
+          excludePaths: crawl?.excludePaths,
+          loginFlow: crawl?.loginFlow,
+          signal: controller.signal,
+          onProgress: (progress) => setCrawlProgress(progress),
         }),
       ]);
       setScanResult(scan);
       setCrawlResult(crawled);
       setScanning(false);
+      setCrawlProgress(null);
       void (async () => {
         const dbSessionId = await persistScan(next, scan as never, storage, auth !== undefined, crawled);
         if (dbSessionId !== null) {
@@ -122,6 +176,20 @@ export function App() {
           {firstRun ? (
             <FirstRunNote onDismiss={handleDismissFirstRun} onOpenHelp={() => setTab("help")} />
           ) : null}
+        {tab === "overview" ? (
+          <Overview
+            session={session}
+            sessions={sessions}
+            result={scanResult}
+            crawl={crawlResult}
+            scanning={scanning}
+            progress={crawlProgress}
+            onCancel={handleCancelCrawl}
+            onRerunLast={handleRerunLast}
+            onNavigate={setTab}
+            onOpenSession={handleOpen}
+          />
+        ) : null}
         {tab === "new" ? <TargetForm onStart={handleStart} /> : null}
         {tab === "structure" ? (
           <Structure session={session} crawl={crawlResult} scanning={scanning} onSelect={handleSelectRoute} />
@@ -132,13 +200,30 @@ export function App() {
         {tab === "resources" ? (
           <SessionPanel session={session} view="resources" result={scanResult} crawl={crawlResult} scanning={scanning} />
         ) : null}
+        {tab === "endpoints" ? (
+          <Endpoints session={session} crawl={crawlResult} scanning={scanning} />
+        ) : null}
         {tab === "technology" ? <Technology session={session} result={scanResult} crawl={crawlResult} /> : null}
         {tab === "design" ? <Design session={session} result={scanResult} crawl={crawlResult} /> : null}
         {tab === "findings" ? (
           <SessionPanel session={session} view="findings" result={scanResult} crawl={crawlResult} scanning={scanning} />
         ) : null}
-        {tab === "history" ? <ScanHistory sessions={sessions} onOpen={handleOpen} /> : null}
-        {tab === "reports" ? <Reports sessions={sessions} current={session} /> : null}
+        {tab === "history" ? (
+          <ScanHistory
+            sessions={sessions}
+            onOpen={handleOpen}
+            onDelete={handleDeleteSession}
+            onCompare={handleCompareSessions}
+          />
+        ) : null}
+        {tab === "reports" ? (
+          <Reports
+            sessions={sessions}
+            current={session}
+            initialBeforeId={compareIds.beforeId}
+            initialAfterId={compareIds.afterId}
+          />
+        ) : null}
         {tab === "help" ? <Help /> : null}
         </div>
       </main>
