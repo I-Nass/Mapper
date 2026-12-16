@@ -3,6 +3,7 @@ node_modules/
 
 # Build output
 dist/
+dist-core/
 dist-electron/
 release/
 out/

@@ -70,11 +70,19 @@ function createWindow() {
   }
 }
 
+function spawnCore(script, args, stdio) {
+  if (app.isPackaged) {
+    return spawn(process.execPath, [script, ...args], {
+      stdio,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    });
+  }
+  return spawn("node", ["--experimental-strip-types", script, ...args], { stdio });
+}
+
 function runCli(script, payload) {
   return new Promise((resolve, reject) => {
-    const child = spawn("node", ["--experimental-strip-types", script, JSON.stringify(payload ?? {})], {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const child = spawnCore(script, [JSON.stringify(payload ?? {})], ["ignore", "pipe", "pipe"]);
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => {
@@ -99,8 +107,11 @@ function runCli(script, payload) {
 }
 
 function coreScript(...segments) {
-  const base = app.isPackaged ? process.resourcesPath : join(here, "..");
-  return join(base, "src", "core", ...segments);
+  if (app.isPackaged) {
+    const file = segments[segments.length - 1].replace(/\.ts$/, ".mjs");
+    return join(process.resourcesPath, "dist-core", file);
+  }
+  return join(here, "..", "src", "core", ...segments);
 }
 
 ipcMain.handle("mapper:scan", (_event, payload) =>
@@ -117,10 +128,10 @@ ipcMain.handle("mapper:crawl-start", (event, payload) => {
   const crawlId = typeof payload?.crawlId === "string" ? payload.crawlId : String(Date.now());
   const script = coreScript("discovery", "crawlCli.ts");
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      "node",
-      ["--experimental-strip-types", script, JSON.stringify({ ...(payload ?? {}), streamProgress: true })],
-      { stdio: ["pipe", "pipe", "pipe"] },
+    const child = spawnCore(
+      script,
+      [JSON.stringify({ ...(payload ?? {}), streamProgress: true })],
+      ["pipe", "pipe", "pipe"],
     );
     activeCrawls.set(crawlId, child);
     let buffer = "";

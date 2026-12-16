@@ -12,12 +12,13 @@ files:
   - package.json
 
 extraResources:
-  - from: src/core
-    to: src/core
+  - from: dist-core
+    to: dist-core
 
 asar: true
 
 win:
+  icon: assets/icon.ico
   target:
     - portable
     - nsis
@@ -29,6 +30,7 @@ nsis:
   allowToChangeInstallationDirectory: true
 
 linux:
+  icon: assets/icon.png
   target:
     - AppImage
     - deb
