@@ -9,6 +9,7 @@ import type {
   RouteNode,
   RouteSource,
 } from "../../core/structure/hierarchy.ts";
+import { analyseCsp, extractExternalOrigins } from "../../core/exposure/posture.ts";
 import { buildRouteTree, classifyPath, flattenTree, toGraph } from "../../core/structure/hierarchy.ts";
 import { layoutLayers } from "../../core/structure/graph.ts";
 import { exportGraphSvg, exportTreeJson, exportTreeMermaid } from "../../core/structure/export.ts";
@@ -59,7 +60,7 @@ function SearchChip({
 }
 
 export function Structure({ session, crawl, scanning, onSelect }: StructureProps) {
-  const [view, setView] = useState<"tree" | "graph" | "3d">("tree");
+  const [view, setView] = useState<"tree" | "graph" | "3d" | "origins">("tree");
   const [groupBy, setGroupBy] = useState<"hierarchy" | "confidence" | "source">("hierarchy");
   const [selected, setSelected] = useState<string | null>(null);
   const [hideAssets, setHideAssets] = useState(false);
@@ -108,6 +109,17 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
     return flattenTree(tree).find((node) => node.path === selected) ?? null;
   }, [tree, selected]);
 
+  const externalOrigins = useMemo(
+    () =>
+      crawl === null || session === null
+        ? []
+        : extractExternalOrigins(session.targetUrl, crawl.resources, crawl.responseHeaders),
+    [crawl, session],
+  );
+  const cspTrust = useMemo(() => {
+    const hdr = crawl?.responseHeaders?.["content-security-policy"] ?? crawl?.responseHeaders?.["Content-Security-Policy"];
+    return analyseCsp(hdr);
+  }, [crawl]);
   const selectedRendering =
     chosen === null ? null : (crawl?.rendering?.routes[chosen.path] ?? null);
 
@@ -237,6 +249,9 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
             </button>
             <button type="button" className={`button ${view === "3d" ? "button-primary" : "button-secondary"}`} onClick={() => changeView("3d")}>
               3D view
+            </button>
+            <button type="button" className={`button ${view === "origins" ? "button-primary" : "button-secondary"}`} onClick={() => setView("origins")}>
+              External origins ({externalOrigins.length})
             </button>
             <button
               type="button"
@@ -412,6 +427,33 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
                   fitSignal={fitSignal}
                   onSelect={handleSelect}
                 />
+              ) : null}
+              {view === "origins" ? (
+                <>
+                  {cspTrust ? (
+                    <div className="overview-metric-box" style={{ marginBottom: "0.75rem" }}>
+                      <strong>CSP &amp; Cross-Origin Trust Directives</strong>
+                      <p className="panel-note">
+                        {Object.entries(cspTrust.directives)
+                          .filter(([k]) => ["script-src", "connect-src", "frame-ancestors", "img-src"].includes(k))
+                          .map(([k, v]) => `${k}: ${v.join(" ") || "(none)"}`)
+                          .join(" · ") || "No script/connect/frame-ancestors directives."}
+                      </p>
+                    </div>
+                  ) : null}
+                  {externalOrigins.length === 0 ? (
+                    <p className="empty-state">No external origins or sibling subdomains observed.</p>
+                  ) : (
+                    <ul className="result-list">
+                      {externalOrigins.map((origin) => (
+                        <li key={origin.origin}>
+                          <span className="kind-badge">{origin.kind}</span> <strong>{origin.origin}</strong>
+                          <p className="panel-note">Sources: {origin.sources.join(", ")}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
               ) : null}
             </div>
 

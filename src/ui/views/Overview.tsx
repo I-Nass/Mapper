@@ -1,10 +1,11 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
+import { createProject, listProjects, type ProjectRow } from "../../core/db/scopeRepository.ts";
 import type { CrawlProgress, CrawlResult } from "../../core/discovery/crawler.ts";
 import { scoreArc } from "../../core/visual/arc.ts";
 import { ScopeChip } from "../components/ScopeChip.tsx";
 import type { TabId } from "../components/TopNav.tsx";
-import { getDatabaseRecoveryWarning } from "../db.ts";
+import { getDatabase, getDatabaseRecoveryWarning } from "../db.ts";
 import type { ScanResult } from "../scanBrowser.ts";
 import { formatTime, type SessionView } from "../session.ts";
 
@@ -16,6 +17,7 @@ interface OverviewProps {
   scanning: boolean;
   progress: CrawlProgress | null;
   onCancel: () => void;
+  onResume?: () => void;
   onRerunLast: () => void;
   onNavigate: (tab: TabId) => void;
   onOpenSession: (session: SessionView) => void;
@@ -29,6 +31,7 @@ export function Overview({
   scanning,
   progress,
   onCancel,
+  onResume,
   onRerunLast,
   onNavigate,
   onOpenSession,
@@ -41,6 +44,39 @@ export function Overview({
   const endpointsCount = crawl?.endpoints?.length ?? 0;
   const sourceMapsCount = crawl?.sourceMaps?.length ?? 0;
   const dbWarning = getDatabaseRecoveryWarning();
+  const [projects, setProjects] = useState<ProjectRow[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem("mapper.projectId") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [newProjectName, setNewProjectName] = useState("");
+  const [watchEnabled, setWatchEnabled] = useState(false);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const db = await getDatabase();
+        const rows = await listProjects(db);
+        setProjects(rows);
+        if (activeProjectId === "" && rows[0]) {
+          setActiveProjectId(rows[0].project_id);
+        }
+      } catch {
+        // Ignore when DB is unavailable.
+      }
+    })();
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    if (!watchEnabled || session === null) return;
+    const id = window.setInterval(() => {
+      if (!scanning) onRerunLast();
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [watchEnabled, session, scanning, onRerunLast]);
 
   const avgArc = useMemo(() => {
     if (crawl === null || crawl.pages.length === 0) return null;
@@ -94,6 +130,66 @@ export function Overview({
         </div>
       ) : null}
 
+      <div className="endpoint-controls">
+        <label>
+          Workspace project{" "}
+          <select
+            aria-label="Workspace project"
+            value={activeProjectId}
+            onChange={(e) => {
+              setActiveProjectId(e.target.value);
+              try {
+                window.localStorage.setItem("mapper.projectId", e.target.value);
+              } catch {
+                // Ignore.
+              }
+            }}
+          >
+            {projects.length === 0 ? <option value="">Default project</option> : null}
+            {projects.map((p) => (
+              <option key={p.project_id} value={p.project_id}>
+                {p.project_name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <input
+          type="text"
+          className="endpoint-search"
+          aria-label="New project name"
+          placeholder="New project name…"
+          value={newProjectName}
+          onChange={(e) => setNewProjectName(e.target.value)}
+        />
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={() => {
+            if (newProjectName.trim() === "") return;
+            void (async () => {
+              try {
+                const db = await getDatabase();
+                const created = await createProject(db, newProjectName.trim(), "Created in Overview");
+                setProjects((prev) => [...prev, created]);
+                setActiveProjectId(created.project_id);
+                window.localStorage.setItem("mapper.projectId", created.project_id);
+                setNewProjectName("");
+              } catch {
+                // Ignore.
+              }
+            })();
+          }}
+        >
+          Create project
+        </button>
+        {session !== null ? (
+          <label className="structure-filter">
+            <input type="checkbox" checked={watchEnabled} onChange={(e) => setWatchEnabled(e.target.checked)} />
+            Watch scan (every 5 min)
+          </label>
+        ) : null}
+      </div>
+
       {session === null ? (
         <div className="overview-empty">
           <p className="panel-note">
@@ -121,6 +217,11 @@ export function Overview({
             <button type="button" className="button button-secondary" onClick={onRerunLast} disabled={scanning}>
               Re-run last scan
             </button>
+            {crawl?.cancelled && crawl.remainingQueue && onResume ? (
+              <button type="button" className="button button-primary" onClick={onResume} disabled={scanning}>
+                Resume crawl ({crawl.remainingQueue.length} queued)
+              </button>
+            ) : null}
             <button type="button" className="button button-secondary" onClick={() => onNavigate("reports")}>
               Export report
             </button>
@@ -130,6 +231,31 @@ export function Overview({
               </button>
             ) : null}
           </div>
+
+          {crawl?.tls || crawl?.wafDetected || highFindings.length > 0 ? (
+            <div className="overview-metric-box" style={{ marginTop: "0.75rem" }}>
+              <p className="panel-note">
+                {crawl?.tls ? (
+                  <>
+                    <strong>TLS:</strong> {crawl.tls.protocol ?? "—"} · {crawl.tls.cipher ?? "—"} · Issuer:{" "}
+                    {crawl.tls.issuer ?? "—"} · Valid until: {crawl.tls.validTo ?? "—"}
+                    {" · "}
+                  </>
+                ) : null}
+                {crawl?.wafDetected ? (
+                  <>
+                    <strong>WAF/Throttle:</strong> {crawl.wafDetected}
+                    {" · "}
+                  </>
+                ) : null}
+                {highFindings.length > 0 ? (
+                  <span className="severity-badge severity-high">
+                    Regression watch: {highFindings.length} high/medium finding(s)
+                  </span>
+                ) : null}
+              </p>
+            </div>
+          ) : null}
 
           {scanning ? (
             <div className="progress-banner" role="status" aria-live="polite">

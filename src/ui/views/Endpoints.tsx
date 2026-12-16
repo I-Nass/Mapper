@@ -187,16 +187,70 @@ export function Endpoints({ session, crawl, scanning = false }: EndpointsProps) 
               </p>
               {sm.sources.length > 0 ? (
                 <details className="sourcemap-details">
-                  <summary>View recovered source paths</summary>
-                  <ul className="result-list">
-                    {sm.sources.slice(0, 60).map((src) => (
-                      <li key={src} className="cell-url">
-                        {src}
-                      </li>
-                    ))}
-                  </ul>
+                  <summary>View recovered source folder tree ({sm.sources.length} files)</summary>
+                  {(() => {
+                    const folders = new Map<string, string[]>();
+                    for (const src of sm.sources.slice(0, 120)) {
+                      const idx = src.lastIndexOf("/");
+                      const dir = idx > 0 ? src.slice(0, idx) : "/";
+                      const list = folders.get(dir) ?? [];
+                      list.push(src);
+                      folders.set(dir, list);
+                    }
+                    return [...folders.entries()].map(([dir, files]) => (
+                      <details key={dir} style={{ marginLeft: "0.75rem", marginTop: "0.3rem" }}>
+                        <summary>
+                          <strong>{dir}</strong> ({files.length})
+                        </summary>
+                        <ul className="result-list">
+                          {files.map((f) => {
+                            const snippet = sm.sourceSnippets?.find((s) => s.path === f);
+                            return (
+                              <li key={f} className="cell-url">
+                                {f}
+                                {snippet ? (
+                                  <details>
+                                    <summary>Inspect source</summary>
+                                    <pre className="code-preview">{snippet.content.slice(0, 4000)}</pre>
+                                  </details>
+                                ) : null}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </details>
+                    ));
+                  })()}
                 </details>
               ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h2>GraphQL operations ({crawl?.graphqlOperations?.length ?? 0})</h2>
+      {(crawl?.graphqlOperations?.length ?? 0) === 0 ? (
+        <p className="empty-state">No GraphQL query/mutation/subscription names extracted.</p>
+      ) : (
+        <ul className="result-list">
+          {crawl?.graphqlOperations?.map((op, i) => (
+            <li key={`${op.type}-${op.name}-${i}`}>
+              <span className="method-badge">{op.type}</span> <strong>{op.name}</strong>
+              <p className="panel-note cell-url">Source: {op.sourceUrl}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h2>Real-time WebSocket / Socket.IO events ({crawl?.realtimeEvents?.length ?? 0})</h2>
+      {(crawl?.realtimeEvents?.length ?? 0) === 0 ? (
+        <p className="empty-state">No real-time event listeners or emitters extracted.</p>
+      ) : (
+        <ul className="result-list">
+          {crawl?.realtimeEvents?.map((ev, i) => (
+            <li key={`${ev.transport}-${ev.event}-${i}`}>
+              <span className="kind-badge">{ev.transport}</span> <strong>{ev.event}</strong>
+              <p className="panel-note cell-url">Source: {ev.sourceUrl}</p>
             </li>
           ))}
         </ul>

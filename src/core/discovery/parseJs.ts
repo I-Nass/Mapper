@@ -32,11 +32,17 @@ function unique(values: Iterable<string>): string[] {
 }
 
 export function parseJs(js: string): ParsedJs {
-  const routeLikeStrings = unique(
-    Array.from(js.matchAll(/["'`](\/[A-Za-z0-9_\-./?=&%:]*?)["'`]/g), (match) => match[1]).filter(
+  const templateRoutes = Array.from(
+    js.matchAll(/`(\/[A-Za-z0-9_\-./]*\$\{[^}]+\}[A-Za-z0-9_\-./${}]*)`/g),
+    (match) => match[1].replace(/\$\{[^}]+\}/g, ":param"),
+  );
+
+  const routeLikeStrings = unique([
+    ...Array.from(js.matchAll(/["'`](\/[A-Za-z0-9_\-./?=&%:]*?)["'`]/g), (match) => match[1]).filter(
       (value) => value.length > 1 && !value.startsWith("//"),
     ),
-  );
+    ...templateRoutes,
+  ]);
 
   const identifiers = unique(
     Array.from(

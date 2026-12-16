@@ -36,6 +36,9 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
   const [beforeId, setBeforeId] = useState<string | null>(initialBeforeId ?? newestFirst[1]?.sessionId ?? null);
   const [afterId, setAfterId] = useState<string | null>(initialAfterId ?? newestFirst[0]?.sessionId ?? null);
   const [engagementTitle, setEngagementTitle] = useState("");
+  const [organization, setOrganization] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [redactionProfile, setRedactionProfile] = useState<"strict" | "partial">("partial");
   const [assessor, setAssessor] = useState("");
   const [executiveSummary, setExecutiveSummary] = useState("");
   const [includeScope, setIncludeScope] = useState(true);
@@ -147,6 +150,9 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
         [
           renderMarkdownReport(input, {
             engagementTitle,
+            organization,
+            logoUrl,
+            redactionProfile,
             assessor,
             executiveSummary,
             includeScope,
@@ -230,6 +236,37 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
               onChange={(e) => setEngagementTitle(e.target.value)}
               placeholder="Q4 Web Recon Assessment"
             />
+          </div>
+          <div>
+            <label htmlFor="report-org">Organization</label>
+            <input
+              id="report-org"
+              type="text"
+              value={organization}
+              onChange={(e) => setOrganization(e.target.value)}
+              placeholder="Acme Security"
+            />
+          </div>
+          <div>
+            <label htmlFor="report-logo">Logo URL (optional)</label>
+            <input
+              id="report-logo"
+              type="url"
+              value={logoUrl}
+              onChange={(e) => setLogoUrl(e.target.value)}
+              placeholder="https://example.com/logo.png"
+            />
+          </div>
+          <div>
+            <label htmlFor="report-redaction">Redaction profile</label>
+            <select
+              id="report-redaction"
+              value={redactionProfile}
+              onChange={(e) => setRedactionProfile(e.target.value as "strict" | "partial")}
+            >
+              <option value="partial">Partial (default masked tokens)</option>
+              <option value="strict">Strict (hide all redacted evidence)</option>
+            </select>
           </div>
           <div>
             <label htmlFor="report-assessor">Assessor</label>

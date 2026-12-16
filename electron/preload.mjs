@@ -11,5 +11,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return () => ipcRenderer.removeListener("mapper:crawl-progress", handler);
   },
   fetchRoute: (payload) => ipcRenderer.invoke("mapper:fetch-route", payload),
+  saveArtifacts: (payload) => ipcRenderer.invoke("mapper:save-artifacts", payload),
+  captureAuth: (payload) => ipcRenderer.invoke("mapper:capture-auth", payload),
   setPreviewNetworkLock: (on) => ipcRenderer.invoke("mapper:preview-lock", on),
 });

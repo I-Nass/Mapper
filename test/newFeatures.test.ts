@@ -268,3 +268,188 @@ test("analyseExposure detects 20+ passive test-remnant and posture patterns with
   assert.ok(titles.some((t) => t.includes("CSS comment")));
   assert.ok(titles.some((t) => t.includes("Cookie missing security attributes")));
 });
+
+import { analyseJsAdvanced } from "../src/core/discovery/parseJsAdvanced.ts";
+import { searchFetchedBodies } from "../src/core/discovery/searchBodies.ts";
+import { checkLibraryAdvisories } from "../src/core/technology/advisories.ts";
+import {
+  auditAccessibility,
+  extractExternalOrigins,
+  extractSeoMetadata,
+  gradeSecurityHeaders,
+} from "../src/core/exposure/posture.ts";
+import { applySuppressionRules, evaluateCustomRules } from "../src/core/exposure/rules.ts";
+import {
+  contrastRatio,
+  exportTokensCss,
+  exportTokensJson,
+  exportTokensTailwind,
+} from "../src/core/visual/exportTokens.ts";
+import { exportEncryptedSession, importEncryptedSession } from "../src/core/db/bundleArchive.ts";
+import { compareRoleSessions } from "../src/core/report/roleCompare.ts";
+import { buildReconBundle } from "../src/core/visual/bundle.ts";
+
+test("analyseJsAdvanced extracts router paths, GraphQL operations, realtime events, and trackers", () => {
+  const adv = analyseJsAdvanced(
+    `
+      const routes = [{ path: "/settings/billing" }];
+      import("./chunks/admin.js");
+      const q = "query GetProfile($id: ID!) { user { id } }";
+      socket.on("order_updated", () => {});
+      gtag("config", "G-ABCDEF1234");
+    `,
+    "https://example.com/app.js",
+  );
+  assert.ok(adv.routerPaths.includes("/settings/billing"));
+  assert.ok(adv.dynamicImports.includes("./chunks/admin.js"));
+  assert.ok(adv.graphqlOperations.some((op) => op.type === "query" && op.name === "GetProfile"));
+  assert.ok(adv.realtimeEvents.some((ev) => ev.event === "order_updated" && ev.transport === "socketio"));
+  assert.ok(adv.trackers.some((t) => t.name === "Google Analytics 4"));
+});
+
+test("searchFetchedBodies and checkLibraryAdvisories work accurately", () => {
+  const hits = searchFetchedBodies({ "https://example.com/app.js": "line1\nconst secretFlag = true;" }, "secretFlag");
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].line, 2);
+
+  const adv = checkLibraryAdvisories([{ url: "https://cdn.example.com/jquery-3.4.1.min.js" }]);
+  assert.equal(adv.length, 1);
+  assert.equal(adv[0].library, "jQuery");
+  assert.ok(adv[0].advisory !== null);
+});
+
+test("posture helpers grade headers, extract origins, audit a11y, and parse SEO", () => {
+  const grade = gradeSecurityHeaders({ "content-security-policy": "default-src 'self'" });
+  assert.equal(grade.score, 25);
+  assert.equal(grade.grade, "F");
+
+  const origins = extractExternalOrigins("https://app.example.com", [
+    { url: "https://api.example.com/v1" },
+    { url: "https://cdn.other.net/lib.js" },
+  ]);
+  assert.ok(origins.some((o) => o.kind === "sibling-subdomain" && o.host === "api.example.com"));
+  assert.ok(origins.some((o) => o.kind === "third-party" && o.host === "cdn.other.net"));
+
+  const a11y = auditAccessibility(`<html><body><img src="/a.png"><input type="text"></body></html>`);
+  assert.ok(a11y.some((i) => i.rule === "html-has-lang"));
+  assert.ok(a11y.some((i) => i.rule === "image-alt"));
+
+  const seo = extractSeoMetadata(`<title>Home</title><meta property="og:title" content="OG Home">`);
+  assert.equal(seo.title, "Home");
+  assert.equal(seo.openGraph["og:title"], "OG Home");
+});
+
+test("custom regex rules, suppressions, token export, contrast ratio, and encrypted archive work", async () => {
+  const custom = evaluateCustomRules(
+    { "https://example.com/a.js": "const code = 'PROJ_999';" },
+    [{ id: "1", name: "Proj code", pattern: "PROJ_\\d+", severity: "medium" }],
+  );
+  assert.equal(custom.length, 1);
+  assert.equal(applySuppressionRules(custom, [{ id: "s1", pattern: "PROJ_999" }]).length, 0);
+
+  const model = buildModel({ css: `:root { --color-bg: #ffffff; --space-sm: 8px; }` });
+  assert.ok(exportTokensCss(model).includes("--color-bg: #ffffff;"));
+  assert.ok(exportTokensTailwind(model).includes("color-bg"));
+  assert.ok(exportTokensJson(model).includes("typography"));
+  assert.equal(contrastRatio("#000000", "#ffffff"), 21);
+
+  const encrypted = await exportEncryptedSession({ targetUrl: "https://example.com" }, null, "secret123");
+  const decrypted = await importEncryptedSession(encrypted, "secret123");
+  assert.equal((decrypted.session as { targetUrl: string }).targetUrl, "https://example.com");
+});
+
+test("compareRoleSessions and execute boot shim work", () => {
+  const baseCrawl = {
+    pages: [],
+    routes: [{ path: "/public", depth: 0, parentPath: null, observed: true, source: "html-link" as const, confidence: "observed" as const }],
+    resources: [],
+    components: [],
+    relationships: [],
+    findings: [],
+    checks: [],
+    blocked: [] as [],
+    errors: [],
+  };
+  const adminCrawl = {
+    ...baseCrawl,
+    routes: [
+      ...baseCrawl.routes,
+      { path: "/admin", depth: 1, parentPath: "/", observed: true, source: "html-link" as const, confidence: "observed" as const },
+    ],
+  };
+  const cmp = compareRoleSessions("guest", baseCrawl, "admin", adminCrawl);
+  assert.deepEqual(cmp.onlyInB.routes, ["/admin"]);
+  assert.deepEqual(cmp.sharedRoutes, ["/public"]);
+
+  const bundle = buildReconBundle("/", { title: "App", html: "<div id='root'></div>", scripts: ["console.log(1);"] }, "execute", "desktop");
+  assert.ok(bundle.document.includes("mapper:recon-status"));
+  assert.ok(bundle.document.includes("history.pushState"));
+});
+
+test("detectTechnologies identifies full-stack, CMS, UI, edge, and anti-bot stacks", () => {
+  const matches = detectTechnologies({
+    html: `<div x-data="{ open: false }" hx-get="/items" class="MuiButton-root"><input name="csrfmiddlewaretoken"></div>`,
+    js: `window.__APOLLO_CLIENT__ = {}; mapboxgl.accessToken = "pk.123";`,
+    css: `:root { --bs-primary: #0d6efd; }`,
+    headers: { server: "cloudflare", "x-powered-by": "Express", "cf-ray": "12345" },
+    resources: [{ url: "https://challenges.cloudflare.com/turnstile/v0/api.js" }],
+  });
+
+  const names = matches.map((m) => m.name);
+  assert.ok(names.includes("Alpine.js"));
+  assert.ok(names.includes("HTMX"));
+  assert.ok(names.includes("Material UI (MUI)"));
+  assert.ok(names.includes("Django"));
+  assert.ok(names.includes("Apollo GraphQL"));
+  assert.ok(names.includes("Mapbox"));
+  assert.ok(names.includes("Bootstrap"));
+  assert.ok(names.includes("Cloudflare"));
+  assert.ok(names.includes("Express"));
+  assert.ok(names.includes("Cloudflare Turnstile"));
+});
+
+import { extractSsrState } from "../src/core/discovery/parseSsrState.ts";
+import { parseOpenApiSpec } from "../src/core/discovery/parseOpenApi.ts";
+import { analyseCsp } from "../src/core/exposure/posture.ts";
+import { parseSignaturePack } from "../src/core/technology/signaturePack.ts";
+import { renderHarReport } from "../src/core/report/har.ts";
+import { resolveVisualRouteUrl } from "../src/ui/routeEvidence.ts";
+
+test("extractSsrState, parseOpenApiSpec, analyseCsp, parseSignaturePack, and renderHarReport work", () => {
+  const ssr = extractSsrState(`<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"user":"a"}}}</script>`, "https://example.com/");
+  assert.equal(ssr.length, 1);
+  assert.equal(ssr[0].framework, "Next.js");
+
+  const eps = parseOpenApiSpec(JSON.stringify({ paths: { "/v1/orders": { get: {}, post: {} } } }), "https://example.com/openapi.json");
+  assert.equal(eps.length, 2);
+
+  const csp = analyseCsp("default-src 'self'; script-src 'unsafe-inline' *");
+  assert.ok(csp !== null);
+  assert.ok(csp.weaknesses.some((w) => w.includes("'unsafe-inline'")));
+
+  const pack = parseSignaturePack(JSON.stringify([{ name: "AcmeUI", field: "html", pattern: "acme-widget", category: "library" }]));
+  const techs = detectTechnologies({ html: `<div class="acme-widget"></div>` }, pack);
+  assert.ok(techs.some((t) => t.name === "AcmeUI"));
+
+  const har = JSON.parse(renderHarReport("https://example.com", {
+    pages: [{ url: "https://example.com/", status: 200, title: "Home", depth: 0 }],
+    routes: [],
+    resources: [{ url: "https://example.com/", kind: "html", contentType: "text/html", bytes: 100, sha256: null }],
+    components: [],
+    relationships: [],
+    findings: [],
+    checks: [],
+    blocked: [],
+    errors: [],
+  })) as { log: { version: string; entries: unknown[] } };
+  assert.equal(har.log.version, "1.2");
+  assert.equal(har.log.entries.length, 1);
+});
+
+test("resolveVisualRouteUrl produces full copyable URL for the selected route", () => {
+  assert.equal(
+    resolveVisualRouteUrl("/news-media/news-features", "https://youtube.com"),
+    "https://youtube.com/news-media/news-features",
+  );
+  assert.equal(resolveVisualRouteUrl(null, "https://youtube.com"), null);
+});

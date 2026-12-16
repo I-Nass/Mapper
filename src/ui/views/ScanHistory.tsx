@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 
+import { exportEncryptedSession, importEncryptedSession } from "../../core/db/bundleArchive.ts";
 import { ScopeChip } from "../components/ScopeChip.tsx";
+import { downloadFile } from "../download.ts";
 import { formatTime, toHistoryRows, type SessionView } from "../session.ts";
 
 interface ScanHistoryProps {
@@ -17,6 +19,8 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
   const [archived, setArchived] = useState<string[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bundlePass, setBundlePass] = useState("");
+  const [bundleStatus, setBundleStatus] = useState<string | null>(null);
 
   const allRows = toHistoryRows(sessions);
   const rows = useMemo(() => {
@@ -176,6 +180,65 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
 
       <p className="panel-note">The chip above shows the current session.</p>
       <ScopeChip session={sessions.length === 0 ? null : sessions[sessions.length - 1]} />
+
+      <details className="advanced-section">
+        <summary>Encrypted .mapper session bundle export / import</summary>
+        <div className="endpoint-controls">
+          <input
+            type="password"
+            className="endpoint-search"
+            aria-label="Bundle passphrase"
+            placeholder="Passphrase (min 4 chars)…"
+            value={bundlePass}
+            onChange={(e) => setBundlePass(e.target.value)}
+          />
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={sessions.length === 0}
+            onClick={() => {
+              void (async () => {
+                try {
+                  const target = sessions[sessions.length - 1];
+                  const encrypted = await exportEncryptedSession(target, null, bundlePass);
+                  downloadFile(`session-${target.sessionId}.mapper`, [encrypted], "application/json");
+                  setBundleStatus("Encrypted bundle exported.");
+                } catch (err) {
+                  setBundleStatus(err instanceof Error ? err.message : String(err));
+                }
+              })();
+            }}
+          >
+            Export latest .mapper
+          </button>
+          <label className="button button-secondary">
+            Import .mapper
+            <input
+              type="file"
+              accept=".mapper,.json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                void (async () => {
+                  try {
+                    const text = await file.text();
+                    const payload = await importEncryptedSession(text, bundlePass);
+                    const imported = payload.session as SessionView | undefined;
+                    if (imported && imported.targetUrl) {
+                      onOpen(imported);
+                      setBundleStatus(`Imported session for ${imported.targetUrl}.`);
+                    }
+                  } catch (err) {
+                    setBundleStatus(err instanceof Error ? err.message : String(err));
+                  }
+                })();
+              }}
+            />
+          </label>
+        </div>
+        {bundleStatus ? <p className="panel-note">{bundleStatus}</p> : null}
+      </details>
     </section>
   );
 }

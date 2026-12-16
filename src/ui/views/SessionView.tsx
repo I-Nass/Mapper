@@ -1,7 +1,15 @@
 import { useMemo, useState } from "react";
 
 import { analyseExposure } from "../../core/exposure/detect.ts";
+import { analyseCsp, gradeSecurityHeaders } from "../../core/exposure/posture.ts";
+import {
+  applySuppressionRules,
+  evaluateCustomRules,
+  type CustomRegexRule,
+  type SuppressionRule,
+} from "../../core/exposure/rules.ts";
 import type { CrawlResult, DiscoveredFinding } from "../../core/discovery/crawler.ts";
+import { searchFetchedBodies } from "../../core/discovery/searchBodies.ts";
 import { updateFindingStatus, type FindingStatus } from "../../core/db/artifactRepository.ts";
 import { renderSarifReport } from "../../core/report/sarif.ts";
 import { buildUrlList } from "../../core/report/urlList.ts";
@@ -113,8 +121,15 @@ function ResourcesBody({
   const [sizeFilter, setSizeFilter] = useState<"all" | "small" | "medium" | "large">("all");
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [bodySearch, setBodySearch] = useState("");
+  const [bodyRegex, setBodyRegex] = useState(false);
+  const [showHeaders, setShowHeaders] = useState(false);
 
   const bodies = crawl?.bodies ?? {};
+  const bodyHits = useMemo(
+    () => searchFetchedBodies(bodies, bodySearch, bodyRegex, 50),
+    [bodies, bodySearch, bodyRegex],
+  );
 
   const shaCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -202,6 +217,77 @@ function ResourcesBody({
               {previewBody !== null ? previewBody.slice(0, 8000) : "Body not retained in memory for this resource."}
             </pre>
           </div>
+        ) : null}
+
+        <details className="advanced-section">
+          <summary>Full-text search across fetched bodies &amp; HTTP header/redirect replay</summary>
+          <div className="endpoint-controls">
+            <input
+              type="search"
+              className="endpoint-search"
+              aria-label="Search across all fetched bodies"
+              placeholder="Search JS, HTML, CSS, JSON…"
+              value={bodySearch}
+              onChange={(e) => setBodySearch(e.target.value)}
+            />
+            <label className="structure-filter">
+              <input type="checkbox" checked={bodyRegex} onChange={(e) => setBodyRegex(e.target.checked)} />
+              Regex
+            </label>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setShowHeaders((v) => !v)}
+            >
+              {showHeaders ? "Hide response headers" : "Show response headers"}
+            </button>
+          </div>
+          {bodySearch.trim() !== "" ? (
+            bodyHits.length === 0 ? (
+              <p className="panel-note">No matches in fetched bodies.</p>
+            ) : (
+              <ul className="result-list">
+                {bodyHits.map((hit, i) => (
+                  <li key={`${hit.url}-${hit.line}-${i}`}>
+                    <strong className="cell-url">{hit.url}</strong> · line {hit.line}
+                    <pre className="code-preview">{hit.snippet}</pre>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
+          {showHeaders ? (
+            <pre className="code-preview">
+              {JSON.stringify(crawl.responseHeaders ?? {}, null, 2)}
+            </pre>
+          ) : null}
+        </details>
+
+        {(crawl.ssrStates?.length ?? 0) > 0 || (crawl.workersAndWasm?.length ?? 0) > 0 ? (
+          <details className="advanced-section">
+            <summary>
+              SSR Hydration State ({crawl.ssrStates?.length ?? 0}) &amp; Workers/Wasm ({crawl.workersAndWasm?.length ?? 0})
+            </summary>
+            {crawl.ssrStates?.map((blob, idx) => (
+              <div key={`ssr-${idx}`} style={{ marginTop: "0.5rem" }}>
+                <strong>
+                  {blob.framework} ({blob.keys.join(", ")})
+                </strong>{" "}
+                <span className="panel-note cell-url">{blob.sourceUrl}</span>
+                <pre className="code-preview">{blob.preview}</pre>
+              </div>
+            ))}
+            {crawl.workersAndWasm && crawl.workersAndWasm.length > 0 ? (
+              <ul className="result-list">
+                {crawl.workersAndWasm.map((ww, idx) => (
+                  <li key={`ww-${idx}`}>
+                    <span className="kind-badge">{ww.kind}</span> <strong className="cell-url">{ww.target}</strong>{" "}
+                    <span className="panel-note cell-url">({ww.sourceUrl})</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </details>
         ) : null}
 
         {groups.map((group) => (
@@ -314,14 +400,32 @@ function FindingsBody({
   const [locationFilter, setLocationFilter] = useState<string>("");
   const [statuses, setStatuses] = useState<Record<string, FindingStatus>>({});
   const [inspectFinding, setInspectFinding] = useState<DiscoveredFinding | null>(null);
+  const [customPattern, setCustomPattern] = useState("");
+  const [customRules, setCustomRules] = useState<CustomRegexRule[]>([]);
+  const [suppressPattern, setSuppressPattern] = useState("");
+  const [suppressions, setSuppressions] = useState<SuppressionRule[]>([]);
 
-  const baseFindings: DiscoveredFinding[] =
+  const headerGrade = useMemo(
+    () => (crawl?.responseHeaders ? gradeSecurityHeaders(crawl.responseHeaders) : null),
+    [crawl],
+  );
+  const cspAnalysis = useMemo(() => {
+    const hdr = crawl?.responseHeaders?.["content-security-policy"] ?? crawl?.responseHeaders?.["Content-Security-Policy"];
+    return analyseCsp(hdr);
+  }, [crawl]);
+
+  const rawFindings: DiscoveredFinding[] =
     crawl !== null && crawl.findings.length > 0
       ? crawl.findings
       : analyseExposure({
           resources: (result?.resources ?? []).map((resource) => ({ url: resource.url, kind: resource.kind })),
           bodies: result === null ? new Map() : new Map([[result.finalUrl, result.html]]),
         });
+
+  const baseFindings = useMemo(() => {
+    const custom = evaluateCustomRules(crawl?.bodies, customRules);
+    return applySuppressionRules([...rawFindings, ...custom], suppressions);
+  }, [rawFindings, crawl, customRules, suppressions]);
 
   const categories = useMemo(
     () => [...new Set(baseFindings.map((f) => f.category))].sort(),
@@ -432,6 +536,69 @@ function FindingsBody({
           Export SARIF
         </button>
       </div>
+
+      {headerGrade !== null ? (
+        <div className="overview-metric-box">
+          <strong>
+            Security Header Grade: <span className="grade-badge">{headerGrade.grade}</span> ({headerGrade.score}/100)
+          </strong>
+          <p className="panel-note">
+            {headerGrade.checks.map((c) => `${c.header}: ${c.present ? "Present" : "Absent"}`).join(" · ")}
+          </p>
+          {cspAnalysis && cspAnalysis.weaknesses.length > 0 ? (
+            <p className="panel-note">
+              <strong>CSP weaknesses:</strong> {cspAnalysis.weaknesses.join("; ")}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      <details className="advanced-section">
+        <summary>Custom regex rules ({customRules.length}) &amp; suppression rules ({suppressions.length})</summary>
+        <div className="endpoint-controls">
+          <input
+            type="text"
+            className="endpoint-search"
+            aria-label="Custom regex pattern"
+            placeholder="Add regex pattern (e.g. INTERNAL_KEY_\w+)"
+            value={customPattern}
+            onChange={(e) => setCustomPattern(e.target.value)}
+          />
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => {
+              if (customPattern.trim() === "") return;
+              setCustomRules((prev) => [
+                ...prev,
+                { id: String(Date.now()), name: `Custom: ${customPattern.trim()}`, pattern: customPattern.trim(), severity: "medium" },
+              ]);
+              setCustomPattern("");
+            }}
+          >
+            Add custom rule
+          </button>
+          <input
+            type="text"
+            className="endpoint-search"
+            aria-label="Suppression pattern"
+            placeholder="Suppress findings matching…"
+            value={suppressPattern}
+            onChange={(e) => setSuppressPattern(e.target.value)}
+          />
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => {
+              if (suppressPattern.trim() === "") return;
+              setSuppressions((prev) => [...prev, { id: String(Date.now()), pattern: suppressPattern.trim() }]);
+              setSuppressPattern("");
+            }}
+          >
+            Suppress
+          </button>
+        </div>
+      </details>
 
       {inspectFinding !== null ? (
         <div className="resource-preview-drawer">

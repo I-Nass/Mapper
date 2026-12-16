@@ -1,7 +1,14 @@
 import { useMemo, useState } from "react";
 
 import { associateCss, buildModel } from "../../core/visual/index.ts";
+import {
+  contrastRatio,
+  exportTokensCss,
+  exportTokensJson,
+  exportTokensTailwind,
+} from "../../core/visual/exportTokens.ts";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
+import { downloadFile } from "../download.ts";
 import type { ScanResult } from "../scanBrowser.ts";
 import type { SessionView } from "../session.ts";
 
@@ -60,6 +67,9 @@ export function Design({ session, result, crawl = null }: DesignProps) {
 
   const [activeBreakpoint, setActiveBreakpoint] = useState<string | null>(null);
   const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
+  const [contrastBg, setContrastBg] = useState("#ffffff");
+  const [contrastFg, setContrastFg] = useState("#1b2430");
+  const ratio = contrastRatio(contrastFg, contrastBg);
 
   const hasData = result !== null || crawl !== null;
   const colorEntries = Object.entries(model.colors);
@@ -111,18 +121,59 @@ export function Design({ session, result, crawl = null }: DesignProps) {
           </section>
 
           <section aria-labelledby="design-tokens-title">
-            <h2 id="design-tokens-title">Tokens</h2>
+            <h2 id="design-tokens-title">Tokens &amp; Export</h2>
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => downloadFile("mapper-tokens.css", [exportTokensCss(model)], "text/css")}
+              >
+                Export CSS
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => downloadFile("tailwind-tokens.json", [exportTokensTailwind(model)], "application/json")}
+              >
+                Export Tailwind
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => downloadFile("design-tokens.json", [exportTokensJson(model)], "application/json")}
+              >
+                Export JSON
+              </button>
+            </div>
             {colorEntries.length === 0 ? (
               <p className="empty-state">No colour token was found in the stylesheets.</p>
             ) : (
               <ul className="result-list">
                 {colorEntries.map(([name, value]) => (
                   <li key={name}>
+                    <span className="color-swatch" style={{ backgroundColor: value }} aria-hidden="true" />{" "}
                     <strong>{name}</strong>: {value}
                   </li>
                 ))}
               </ul>
             )}
+            <div className="overview-metric-box">
+              <strong>WCAG Contrast Checker</strong>
+              <div className="auth-cookie-row">
+                <div>
+                  <label htmlFor="contrast-fg">Foreground hex</label>
+                  <input id="contrast-fg" type="text" value={contrastFg} onChange={(e) => setContrastFg(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="contrast-bg">Background hex</label>
+                  <input id="contrast-bg" type="text" value={contrastBg} onChange={(e) => setContrastBg(e.target.value)} />
+                </div>
+              </div>
+              <p className="panel-note">
+                Ratio: <strong>{ratio !== null ? `${ratio}:1` : "Invalid hex"}</strong>
+                {ratio !== null ? (ratio >= 7 ? " (AAA Pass)" : ratio >= 4.5 ? " (AA Pass)" : " (Fail AA)") : ""}
+              </p>
+            </div>
             {model.breakpoints.length > 0 ? (
               <div className="breakpoint-switcher">
                 <p className="panel-note">Responsive breakpoints (click to inspect):</p>

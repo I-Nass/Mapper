@@ -194,6 +194,17 @@ ipcMain.handle("mapper:fetch-route", (_event, payload) =>
   runCli(coreScript("visual", "routeCli.ts"), payload),
 );
 
+ipcMain.handle("mapper:save-artifacts", (_event, payload) =>
+  runCli(coreScript("db", "saveArtifactsCli.ts"), {
+    ...(payload ?? {}),
+    baseDir: join(app.getPath("userData"), "artifacts"),
+  }),
+);
+
+ipcMain.handle("mapper:capture-auth", (_event, payload) =>
+  runCli(coreScript("net", "authCaptureCli.ts"), payload),
+);
+
 ipcMain.handle("mapper:preview-lock", (_event, on) => {
   previewNetworkLock = on === true;
   return previewNetworkLock;

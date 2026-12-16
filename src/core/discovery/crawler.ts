@@ -16,6 +16,7 @@ import {
   type GuardCheck,
 } from "../net/guard.ts";
 import { isPlaywrightAvailable, renderGuarded, type LoginFlowProfile } from "../net/playwrightAdapter.ts";
+import { inspectTls, type TlsInspection } from "../net/tlsInspect.ts";
 import { analyseExposure } from "../exposure/detect.ts";
 import {
   classifyRendering,
@@ -27,9 +28,17 @@ import { parseHtml } from "../scan/parseHtml.ts";
 import { parseCss } from "./parseCss.ts";
 import { extractApiEndpoints, type DiscoveredEndpoint } from "./parseEndpoints.ts";
 import { parseJs } from "./parseJs.ts";
+import {
+  analyseJsAdvanced,
+  type GraphqlOperation,
+  type RealtimeEvent,
+  type TrackerMatch,
+} from "./parseJsAdvanced.ts";
 import { parseManifest } from "./parseManifest.ts";
 import { parseRobotsTxt, parseSitemapXml } from "./parseRobotsSitemap.ts";
 import { parseSourceMap, type UnpackedSourceMap } from "./parseSourceMap.ts";
+import { parseOpenApiSpec } from "./parseOpenApi.ts";
+import { extractSsrState, type SsrStateBlob } from "./parseSsrState.ts";
 import { DEFAULT_MODE, isPathInScope, resolveCrawlMode, selectRouteCandidates, type DiscoveryMode } from "./modes.ts";
 import { canonicalizeUrl } from "./url.ts";
 
@@ -125,6 +134,8 @@ export interface CrawlOptions {
   excludePaths?: string[];
   /** Optional Playwright login flow (held in memory only). */
   loginFlow?: LoginFlowProfile;
+  /** Optional initial frontier queue to resume a previously cancelled crawl. */
+  initialQueue?: Array<{ url: string; depth: number; parentPath: string | null }>;
 }
 
 export interface CrawlResult {
@@ -163,6 +174,24 @@ export interface CrawlResult {
   screenshots?: Record<string, string>;
   /** Static HTML bodies before Playwright dynamic rendering, keyed by route path. */
   staticBodies?: Record<string, string>;
+  /** Observed HTTP response headers from the target. */
+  responseHeaders?: Record<string, string>;
+  /** GraphQL operations extracted from JavaScript bundles. */
+  graphqlOperations?: GraphqlOperation[];
+  /** WebSocket / Socket.IO / SignalR event names extracted from JavaScript bundles. */
+  realtimeEvents?: RealtimeEvent[];
+  /** Third-party trackers and SaaS integrations detected in JavaScript bundles. */
+  trackers?: TrackerMatch[];
+  /** Web Workers, SharedWorkers, and WebAssembly binaries referenced in JS. */
+  workersAndWasm?: Array<{ kind: "worker" | "shared-worker" | "wasm"; target: string; sourceUrl: string }>;
+  /** SSR hydration state blobs (__NEXT_DATA__, __NUXT__, __remixContext). */
+  ssrStates?: SsrStateBlob[];
+  /** Read-only TLS certificate & protocol inspection for HTTPS targets. */
+  tls?: TlsInspection;
+  /** Detected WAF/rate-limit vendor when 403/429 responses occur. */
+  wafDetected?: string | null;
+  /** Remaining frontier queue when a crawl is cancelled (enables resume). */
+  remainingQueue?: Array<{ url: string; depth: number; parentPath: string | null }>;
   /** True when the crawl was cancelled before finishing the queue. */
   cancelled?: boolean;
 }
@@ -258,8 +287,11 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const startOrigin = new URL(start).origin;
   const limiter = createRequestLimiter(options.limiterPerMinute ?? 60);
 
-  const queue: QueueEntry[] = [{ url: start, depth: 0, parentPath: null }];
-  const queued = new Set<string>([canonicalizeUrl(start) ?? start]);
+  const queue: QueueEntry[] =
+    options.initialQueue && options.initialQueue.length > 0
+      ? options.initialQueue.map((q) => ({ ...q }))
+      : [{ url: start, depth: 0, parentPath: null }];
+  const queued = new Set<string>(queue.map((q) => canonicalizeUrl(q.url) ?? q.url));
   const fetchedPages = new Set<string>();
   const resourceUrls = new Map<string, DiscoveredResource>();
   const fetchedResources = new Set<string>();
@@ -277,6 +309,13 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const sourceMaps: UnpackedSourceMap[] = [];
   const sourceMapExposureBodies = new Map<string, string>();
   const sourceMapExposureResources: Array<{ url: string; kind?: string }> = [];
+  const graphqlOperations: GraphqlOperation[] = [];
+  const realtimeEvents: RealtimeEvent[] = [];
+  const trackers: TrackerMatch[] = [];
+  const workersAndWasm: NonNullable<CrawlResult["workersAndWasm"]> = [];
+  const ssrStates: SsrStateBlob[] = [];
+  let wafDetected: string | null = null;
+  let tlsInfo: TlsInspection | undefined;
   const screenshots: Record<string, string> = {};
   const staticBodies: Record<string, string> = {};
   let cancelled = false;
@@ -476,6 +515,29 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
           }
         }
         recordEndpoints(extractApiEndpoints({ js: result.body, sourceUrl: resource.url }));
+        const adv = analyseJsAdvanced(result.body, resource.url);
+        for (const op of adv.graphqlOperations) {
+          if (!graphqlOperations.some((e) => e.type === op.type && e.name === op.name)) graphqlOperations.push(op);
+        }
+        for (const ev of adv.realtimeEvents) {
+          if (!realtimeEvents.some((e) => e.transport === ev.transport && e.event === ev.event)) realtimeEvents.push(ev);
+        }
+        for (const tr of adv.trackers) {
+          if (!trackers.some((e) => e.name === tr.name)) trackers.push(tr);
+        }
+        for (const ww of adv.workersAndWasm) {
+          if (!workersAndWasm.some((e) => e.kind === ww.kind && e.target === ww.target)) {
+            workersAndWasm.push(ww);
+          }
+        }
+        if (preset.jsCrawl) {
+          for (const candidate of selectRouteCandidates(adv.routerPaths)) {
+            const absolute = resolveUrl(candidate, resource.url);
+            if (absolute !== null && (!sameOriginOnly || new URL(absolute).origin === startOrigin)) {
+              enqueue(absolute, page.depth + 1, resourcePath);
+            }
+          }
+        }
         if (parsed.sourceMappingUrl !== null) {
           const mapUrl = new URL(parsed.sourceMappingUrl, resource.url).toString();
           const mapResource: DiscoveredResource = {
@@ -639,6 +701,15 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     }
   }
 
+  if (start.startsWith("https://")) {
+    try {
+      const u = new URL(start);
+      tlsInfo = await inspectTls(u.hostname, u.port ? Number(u.port) : 443, 2500);
+    } catch {
+      // Non-fatal if TLS inspection cannot connect or times out.
+    }
+  }
+
   if (options.includeRobotsAndSitemap !== false) {
     const wellKnownConfigs = [
       { path: "/.well-known/security.txt", kind: "other" as const, ct: "text/plain" },
@@ -646,6 +717,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       { path: "/env.js", kind: "js" as const, ct: "application/javascript" },
       { path: "/runtime-config.js", kind: "js" as const, ct: "application/javascript" },
       { path: "/version.json", kind: "other" as const, ct: "application/json" },
+      { path: "/openapi.json", kind: "other" as const, ct: "application/json" },
+      { path: "/swagger.json", kind: "other" as const, ct: "application/json" },
     ];
     for (const probe of wellKnownConfigs) {
       const probeUrl = `${startOrigin}${probe.path}`;
@@ -661,6 +734,9 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         bytes: Buffer.byteLength(probeBody, "utf8"),
         sha256: sha256(probeBody),
       });
+      if (probe.path === "/openapi.json" || probe.path === "/swagger.json") {
+        recordEndpoints(parseOpenApiSpec(probeBody, probeUrl));
+      }
     }
   }
 
@@ -708,6 +784,15 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         }
       }
       const parsed = parseHtml(result.body, result.url);
+      ssrStates.push(...extractSsrState(result.body, result.url));
+      if (result.status === 403 || result.status === 429) {
+        const hdrText = JSON.stringify(result.headers).toLowerCase();
+        if (/cf-ray|cloudflare/.test(hdrText)) wafDetected = "Cloudflare";
+        else if (/x-amzn-waf|awselb/.test(hdrText)) wafDetected = "AWS WAF";
+        else if (/akamai/.test(hdrText)) wafDetected = "Akamai";
+        else if (result.status === 429) wafDetected = "Rate-limited (429)";
+        await new Promise((r) => setTimeout(r, 250));
+      }
       data = {
         url: result.url,
         body: result.body,
@@ -923,6 +1008,15 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     rendering: { summary: summariseRendering(rendering), routes: rendering, dynamic },
     endpoints,
     sourceMaps,
+    responseHeaders: Object.keys(headers).length > 0 ? headers : undefined,
+    graphqlOperations: graphqlOperations.length > 0 ? graphqlOperations : undefined,
+    realtimeEvents: realtimeEvents.length > 0 ? realtimeEvents : undefined,
+    trackers: trackers.length > 0 ? trackers : undefined,
+    workersAndWasm: workersAndWasm.length > 0 ? workersAndWasm : undefined,
+    ssrStates: ssrStates.length > 0 ? ssrStates : undefined,
+    tls: tlsInfo,
+    wafDetected,
+    remainingQueue: cancelled && queue.length > 0 ? queue : undefined,
     screenshots: Object.keys(screenshots).length > 0 ? screenshots : undefined,
     staticBodies: Object.keys(staticBodies).length > 0 ? staticBodies : undefined,
     ...(cancelled ? { cancelled: true } : {}),

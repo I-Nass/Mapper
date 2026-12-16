@@ -12,6 +12,12 @@ import { analyseExposure } from "../core/exposure/detect.ts";
 import { parseCss } from "../core/discovery/parseCss.ts";
 import { extractApiEndpoints, type DiscoveredEndpoint } from "../core/discovery/parseEndpoints.ts";
 import { parseJs } from "../core/discovery/parseJs.ts";
+import {
+  analyseJsAdvanced,
+  type GraphqlOperation,
+  type RealtimeEvent,
+  type TrackerMatch,
+} from "../core/discovery/parseJsAdvanced.ts";
 import { parseManifest } from "../core/discovery/parseManifest.ts";
 import { parseSourceMap, type UnpackedSourceMap } from "../core/discovery/parseSourceMap.ts";
 import {
@@ -50,6 +56,7 @@ export interface CrawlRunOptions {
   includePaths?: string[];
   excludePaths?: string[];
   loginFlow?: import("../core/net/playwrightAdapter.ts").LoginFlowProfile;
+  initialQueue?: Array<{ url: string; depth: number; parentPath: string | null }>;
   auth?: ScanAuth;
   /** Ask the desktop shell to render the start route with a headless browser when installed. */
   dynamic?: boolean;
@@ -184,6 +191,9 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
   const endpoints: DiscoveredEndpoint[] = [];
   const endpointKeys = new Set<string>();
   const sourceMaps: UnpackedSourceMap[] = [];
+  const graphqlOperations: GraphqlOperation[] = [];
+  const realtimeEvents: RealtimeEvent[] = [];
+  const trackers: TrackerMatch[] = [];
   let cancelled = false;
 
   const recordEndpoints = (items: readonly DiscoveredEndpoint[]): void => {
@@ -363,6 +373,16 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
         }
       }
       recordEndpoints(extractApiEndpoints({ js: result.body, sourceUrl: resource.url }));
+      const adv = analyseJsAdvanced(result.body, resource.url);
+      for (const op of adv.graphqlOperations) {
+        if (!graphqlOperations.some((e) => e.type === op.type && e.name === op.name)) graphqlOperations.push(op);
+      }
+      for (const ev of adv.realtimeEvents) {
+        if (!realtimeEvents.some((e) => e.transport === ev.transport && e.event === ev.event)) realtimeEvents.push(ev);
+      }
+      for (const tr of adv.trackers) {
+        if (!trackers.some((e) => e.name === tr.name)) trackers.push(tr);
+      }
       if (parsed.sourceMappingUrl !== null) {
         const absolute = safeResolve(parsed.sourceMappingUrl, resource.url);
         if (absolute !== null) {
@@ -565,6 +585,10 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
     rendering: { summary: summariseRendering(rendering), routes: rendering, dynamic: false },
     endpoints,
     sourceMaps,
+    responseHeaders: Object.keys(headers).length > 0 ? headers : undefined,
+    graphqlOperations: graphqlOperations.length > 0 ? graphqlOperations : undefined,
+    realtimeEvents: realtimeEvents.length > 0 ? realtimeEvents : undefined,
+    trackers: trackers.length > 0 ? trackers : undefined,
     ...(cancelled ? { cancelled: true } : {}),
   };
 }
@@ -596,6 +620,7 @@ export async function runCrawl(startUrl: string, options: CrawlRunOptions): Prom
     includePaths: options.includePaths,
     excludePaths: options.excludePaths,
     loginFlow: options.loginFlow,
+    initialQueue: options.initialQueue,
     dynamic: options.dynamic === true,
     headers: options.auth?.headers,
     cookies: options.auth?.cookies,

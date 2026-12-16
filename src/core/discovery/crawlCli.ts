@@ -30,6 +30,7 @@ let input: {
   includePaths?: string[];
   excludePaths?: string[];
   loginFlow?: import("../net/playwrightAdapter.ts").LoginFlowProfile;
+  initialQueue?: Array<{ url: string; depth: number; parentPath: string | null }>;
   headers?: Record<string, string>;
   cookies?: Array<{ name: string; value: string }>;
 };
@@ -65,6 +66,7 @@ try {
     includePaths: input.includePaths,
     excludePaths: input.excludePaths,
     loginFlow: input.loginFlow,
+    initialQueue: input.initialQueue,
     headers: input.headers,
     cookies: input.cookies,
     signal: controller.signal,

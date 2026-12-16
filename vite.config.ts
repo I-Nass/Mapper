@@ -8,6 +8,14 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "react-vendor": ["react", "react-dom"],
+          pglite: ["@electric-sql/pglite"],
+        },
+      },
+    },
   },
   server: {
     host: "127.0.0.1",

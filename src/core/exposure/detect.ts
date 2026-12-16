@@ -8,7 +8,13 @@
 import { redact } from "./redact.ts";
 
 export interface Disclosure {
-  category: "source-map-exposure" | "config-disclosure" | "secret-like" | "comment-leak" | "security-header";
+  category:
+    | "source-map-exposure"
+    | "config-disclosure"
+    | "secret-like"
+    | "comment-leak"
+    | "security-header"
+    | "pii-exposure";
   severity: "info" | "low" | "medium" | "high";
   title: string;
   detail: string;
@@ -279,6 +285,46 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
           title: "External asset missing Subresource Integrity (SRI)",
           detail: "An external script or stylesheet tag does not declare an integrity attribute.",
           evidence: match[1],
+          redacted: false,
+          reveal: null,
+          sourceUrl: resource.url,
+          line: loc.line,
+          column: loc.column,
+        });
+      }
+    }
+
+    if (resource.kind === "html" || resource.kind === "other" || body.trimStart().startsWith("{")) {
+      const piiEmails = [
+        ...new Set(
+          Array.from(body.matchAll(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g), (m) => m[0]).filter(
+            (e) => !/@(?:example\.com|test\.com|localhost|w3\.org|schema\.org)$/i.test(e),
+          ),
+        ),
+      ];
+      if (piiEmails.length >= 2) {
+        addUnique(findings, {
+          category: "pii-exposure",
+          severity: "low",
+          title: "Multiple email addresses in public response",
+          detail: `Found ${piiEmails.length} distinct email addresses in a public document.`,
+          evidence: redact(piiEmails.slice(0, 3).join(", ")),
+          redacted: true,
+          reveal: piiEmails.slice(0, 10).join(", "),
+          sourceUrl: resource.url,
+          line: 1,
+          column: 1,
+        });
+      }
+
+      for (const m of body.matchAll(/\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b/g)) {
+        const loc = lineAndColumn(body, m.index);
+        addUnique(findings, {
+          category: "pii-exposure",
+          severity: "low",
+          title: "Internal RFC1918 IP address in response",
+          detail: "A public response contains a private IPv4 address.",
+          evidence: m[0],
           redacted: false,
           reveal: null,
           sourceUrl: resource.url,

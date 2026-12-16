@@ -52,6 +52,35 @@ export function App() {
     crawlAbortRef.current?.abort();
   }
 
+  function handleResumeCrawl() {
+    if (!lastStartRef.current || !crawlResult?.remainingQueue?.length) return;
+    const { next, auth, crawl } = lastStartRef.current;
+    const controller = new AbortController();
+    crawlAbortRef.current = controller;
+    setScanning(true);
+    void runCrawl(next.targetUrl, {
+      localScope: next.localScopeEnabled,
+      localScopeReason: next.localScopeReason,
+      auth,
+      mode: crawl?.mode,
+      maxDepth: crawl?.maxDepth,
+      maxPages: crawl?.maxPages,
+      limiterPerMinute: crawl?.limiterPerMinute,
+      sameOriginOnly: crawl?.sameOriginOnly,
+      includeRobotsAndSitemap: crawl?.includeRobotsAndSitemap,
+      includePaths: crawl?.includePaths,
+      excludePaths: crawl?.excludePaths,
+      loginFlow: crawl?.loginFlow,
+      initialQueue: crawlResult.remainingQueue,
+      signal: controller.signal,
+      onProgress: (p) => setCrawlProgress(p),
+    }).then((resumed) => {
+      setCrawlResult(resumed);
+      setScanning(false);
+      setCrawlProgress(null);
+    });
+  }
+
   function handleRerunLast() {
     if (lastStartRef.current !== null) {
       const { next, auth, crawl } = lastStartRef.current;
@@ -123,6 +152,12 @@ export function App() {
       setCrawlResult(crawled);
       setScanning(false);
       setCrawlProgress(null);
+      const api = (
+        window as unknown as {
+          electronAPI?: { saveArtifacts?: (payload: unknown) => Promise<unknown> };
+        }
+      ).electronAPI;
+      void api?.saveArtifacts?.({ sessionId: next.sessionId, crawl: crawled });
       void (async () => {
         const dbSessionId = await persistScan(next, scan as never, storage, auth !== undefined, crawled);
         if (dbSessionId !== null) {
@@ -185,6 +220,7 @@ export function App() {
             scanning={scanning}
             progress={crawlProgress}
             onCancel={handleCancelCrawl}
+            onResume={handleResumeCrawl}
             onRerunLast={handleRerunLast}
             onNavigate={setTab}
             onOpenSession={handleOpen}

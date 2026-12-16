@@ -1,6 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
+import { auditAccessibility, extractSeoMetadata } from "../../core/exposure/posture.ts";
+import { checkLibraryAdvisories } from "../../core/technology/advisories.ts";
 import { detectTechnologies } from "../../core/technology/detect.ts";
+import { parseSignaturePack } from "../../core/technology/signaturePack.ts";
+import type { Signature } from "../../core/technology/signatures.ts";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import type { ScanResult } from "../scanBrowser.ts";
 import type { SessionView } from "../session.ts";
@@ -12,6 +16,9 @@ interface TechnologyProps {
 }
 
 export function Technology({ session, result, crawl = null }: TechnologyProps) {
+  const [extraSignatures, setExtraSignatures] = useState<Signature[]>([]);
+  const [packNote, setPackNote] = useState<string | null>(null);
+
   const matches = useMemo(() => {
     if (result === null && crawl === null) {
       return [];
@@ -21,9 +28,7 @@ export function Technology({ session, result, crawl = null }: TechnologyProps) {
       ...(result?.resources.map((resource) => ({ url: resource.url })) ?? []),
       ...(crawl?.resources.map((resource) => ({ url: resource.url })) ?? []),
     ].filter((resource) => {
-      if (seen.has(resource.url)) {
-        return false;
-      }
+      if (seen.has(resource.url)) return false;
       seen.add(resource.url);
       return true;
     });
@@ -38,14 +43,33 @@ export function Technology({ session, result, crawl = null }: TechnologyProps) {
       if (resource.kind === "css") cssParts.push(text);
     }
 
-    return detectTechnologies({
-      html: result?.html,
-      js: jsParts.join("\n"),
-      css: cssParts.join("\n"),
-      resources,
-    });
+    return detectTechnologies(
+      {
+        html: result?.html,
+        js: jsParts.join("\n"),
+        css: cssParts.join("\n"),
+        headers: crawl?.responseHeaders,
+        resources,
+      },
+      extraSignatures,
+    );
+  }, [result, crawl, extraSignatures]);
+
+  const advisories = useMemo(
+    () => checkLibraryAdvisories(crawl?.resources ?? result?.resources ?? [], crawl?.bodies ?? {}),
+    [crawl, result],
+  );
+
+  const primaryHtml = useMemo(() => {
+    if (result?.html) return result.html;
+    const bodies = crawl?.bodies ?? {};
+    const firstHtml = (crawl?.resources ?? []).find((r) => r.kind === "html" && typeof bodies[r.url] === "string");
+    return firstHtml ? (bodies[firstHtml.url] ?? "") : "";
   }, [result, crawl]);
 
+  const a11yIssues = useMemo(() => auditAccessibility(primaryHtml), [primaryHtml]);
+  const seo = useMemo(() => (primaryHtml ? extractSeoMetadata(primaryHtml) : null), [primaryHtml]);
+  const trackers = crawl?.trackers ?? [];
   const hasData = result !== null || (crawl !== null && crawl.resources.length > 0);
 
   if (session === null) {
@@ -58,26 +82,115 @@ export function Technology({ session, result, crawl = null }: TechnologyProps) {
   }
 
   return (
-    <section className="panel" aria-labelledby="technology-title">
-      <h1 id="technology-title">Technology</h1>
+    <section className="panel panel-wide" aria-labelledby="technology-title">
+      <h1 id="technology-title">Technology, Libraries &amp; Metadata</h1>
       <p className="panel-note">
         A match needs a signature. A file name alone does not declare a framework. Every match lists its evidence.
       </p>
 
+      <div className="endpoint-controls">
+        <label className="button button-secondary">
+          Load custom signature pack (.json)
+          <input
+            type="file"
+            accept=".json"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void file.text().then((raw) => {
+                try {
+                  const sigs = parseSignaturePack(raw);
+                  setExtraSignatures(sigs);
+                  setPackNote(`Loaded ${sigs.length} custom signature(s).`);
+                } catch (err) {
+                  setPackNote(err instanceof Error ? err.message : String(err));
+                }
+              });
+            }}
+          />
+        </label>
+        {packNote ? <span className="panel-note">{packNote}</span> : null}
+      </div>
+
       {!hasData ? (
         <p className="empty-state">No scan data yet. Start a scan on the New scan tab.</p>
-      ) : matches.length === 0 ? (
-        <p className="empty-state">No technology signature matched.</p>
       ) : (
-        <ul className="result-list technology-list">
-          {matches.map((match) => (
-            <li key={match.name}>
-              <strong>{match.name}</strong>{" "}
-              <span className={`confidence-badge confidence-${match.confidence}`}>{match.confidence}</span>
-              <p className="panel-note">{match.category}. Evidence: {match.evidence.join(", ")}.</p>
-            </li>
-          ))}
-        </ul>
+        <>
+          <h2>Frameworks &amp; Integrations ({matches.length})</h2>
+          {matches.length === 0 ? (
+            <p className="empty-state">No technology signature matched.</p>
+          ) : (
+            <ul className="result-list technology-list">
+              {matches.map((match) => (
+                <li key={match.name}>
+                  <strong>{match.name}</strong>{" "}
+                  <span className={`confidence-badge confidence-${match.confidence}`}>{match.confidence}</span>
+                  <p className="panel-note">{match.category}. Evidence: {match.evidence.join(", ")}.</p>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <h2>Library Versions &amp; Advisories ({advisories.length})</h2>
+          {advisories.length === 0 ? (
+            <p className="panel-note">No versioned library patterns matched.</p>
+          ) : (
+            <ul className="result-list">
+              {advisories.map((adv) => (
+                <li key={`${adv.library}-${adv.version}`}>
+                  <span className={`severity-badge severity-${adv.severity}`}>{adv.severity}</span>{" "}
+                  <strong>
+                    {adv.library} {adv.version}
+                  </strong>
+                  <p className="panel-note">
+                    {adv.advisory ?? "No known outdated advisory in offline list."} ·{" "}
+                    <span className="cell-url">{adv.sourceUrl}</span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <h2>Third-Party Trackers &amp; SaaS ({trackers.length})</h2>
+          {trackers.length === 0 ? (
+            <p className="panel-note">No third-party tracker or SaaS SDK signatures matched.</p>
+          ) : (
+            <ul className="result-list">
+              {trackers.map((t) => (
+                <li key={t.name}>
+                  <span className="kind-badge">{t.category}</span> <strong>{t.name}</strong>
+                  <p className="panel-note">
+                    Evidence: {t.evidence} · <span className="cell-url">{t.sourceUrl}</span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <h2>Accessibility &amp; SEO Audit</h2>
+          {a11yIssues.length === 0 ? (
+            <p className="panel-note">No passive WCAG issues detected on the primary HTML document.</p>
+          ) : (
+            <ul className="result-list">
+              {a11yIssues.map((issue, idx) => (
+                <li key={`${issue.rule}-${idx}`}>
+                  <span className={`severity-badge severity-${issue.severity}`}>{issue.severity}</span>{" "}
+                  <strong>{issue.rule}</strong>: {issue.detail}
+                </li>
+              ))}
+            </ul>
+          )}
+          {seo !== null ? (
+            <div className="overview-metric-box">
+              <p className="panel-note">
+                <strong>SEO:</strong> Title: {seo.title ?? "—"} · Canonical: {seo.canonical ?? "—"} · OpenGraph tags:{" "}
+                {Object.keys(seo.openGraph).length} · Twitter tags: {Object.keys(seo.twitter).length} · JSON-LD blocks:{" "}
+                {seo.jsonLdCount}
+              </p>
+            </div>
+          ) : null}
+        </>
       )}
     </section>
   );

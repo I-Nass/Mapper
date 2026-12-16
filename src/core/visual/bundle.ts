@@ -160,6 +160,44 @@ export function reconPolicy(mode: ReconMode, origins: readonly string[] = []): s
   ].join("; ");
 }
 
+function executeBootShim(): string {
+  return `<script>
+(function () {
+  window.__mapperErrors = [];
+  window.addEventListener("error", function (e) { window.__mapperErrors.push(String(e.message || "Script error")); });
+  window.addEventListener("unhandledrejection", function (e) { window.__mapperErrors.push(String(e.reason || "Promise rejection")); });
+  try {
+    var noop = function () {};
+    if (window.history) {
+      window.history.pushState = noop;
+      window.history.replaceState = noop;
+    }
+  } catch (_) {}
+  try {
+    var store = function () {
+      var m = Object.create(null);
+      return {
+        getItem: function (k) { return k in m ? m[k] : null; },
+        setItem: function (k, v) { m[k] = String(v); },
+        removeItem: function (k) { delete m[k]; },
+        clear: function () { m = Object.create(null); }
+      };
+    };
+    if (!window.localStorage) Object.defineProperty(window, "localStorage", { value: store() });
+  } catch (_) {}
+  window.fetch = function () {
+    return Promise.resolve(new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }));
+  };
+  setTimeout(function () {
+    try {
+      var textLen = (document.body && document.body.innerText ? document.body.innerText.trim().length : 0);
+      window.parent.postMessage({ type: "mapper:recon-status", empty: textLen < 12, errors: window.__mapperErrors.slice(0, 5) }, "*");
+    } catch (_) {}
+  }, 450);
+})();
+</script>`;
+}
+
 function originsOf(urls: readonly string[]): string[] {
   const origins = new Set<string>();
   for (const url of urls) {
@@ -197,7 +235,7 @@ export function buildReconBundle(
       scripts.join("\n\n"),
     )}</pre></section>`;
   } else if (mode === "execute") {
-    extra = scripts.map((source) => `<script>${guardScriptEnd(source)}</script>`).join("\n");
+    extra = executeBootShim() + "\n" + scripts.map((source) => `<script>${guardScriptEnd(source)}</script>`).join("\n");
   }
 
   const styleBlock =

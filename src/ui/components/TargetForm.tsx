@@ -45,6 +45,7 @@ export function TargetForm({ onStart }: TargetFormProps) {
   const [submitSelector, setSubmitSelector] = useState<string>("button[type='submit']");
   const [loginUsername, setLoginUsername] = useState<string>("");
   const [loginPassword, setLoginPassword] = useState<string>("");
+  const [captureNote, setCaptureNote] = useState<string | null>(null);
 
   const classification = classifyInput(url);
 
@@ -424,6 +425,43 @@ export function TargetForm({ onStart }: TargetFormProps) {
               />
               <label htmlFor="login-flow-toggle">Enable Playwright login-flow profile (Deep mode)</label>
             </div>
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => {
+                  const api = (
+                    window as unknown as {
+                      electronAPI?: {
+                        captureAuth?: (payload: unknown) => Promise<{
+                          cookies: Array<{ name: string; value: string }>;
+                          finalUrl: string;
+                        }>;
+                      };
+                    }
+                  ).electronAPI;
+                  if (!api?.captureAuth) {
+                    setCaptureNote("Interactive Playwright auth capture is available in the desktop app.");
+                    return;
+                  }
+                  setCaptureNote("Opening guarded browser window for login…");
+                  void api
+                    .captureAuth({ url, localScope, localScopeReason: reason })
+                    .then((res) => {
+                      if (res.cookies.length > 0) {
+                        setExtraCookies((prev) => [...prev, ...res.cookies]);
+                        setCaptureNote(`Captured ${res.cookies.length} cookie(s) in memory from ${res.finalUrl}.`);
+                      } else {
+                        setCaptureNote("Browser closed with no cookies captured.");
+                      }
+                    })
+                    .catch((err) => setCaptureNote(err instanceof Error ? err.message : String(err)));
+                }}
+              >
+                Interactive browser login capture
+              </button>
+            </div>
+            {captureNote ? <p className="panel-note">{captureNote}</p> : null}
             {loginFlowEnabled ? (
               <div className="login-flow-box">
                 <label htmlFor="login-url">Login URL</label>

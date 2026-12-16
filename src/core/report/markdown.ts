@@ -3,8 +3,11 @@ import type { ReportInput } from "./types.ts";
 
 export interface ReportTemplateOptions {
   engagementTitle?: string;
+  organization?: string;
+  logoUrl?: string;
   assessor?: string;
   executiveSummary?: string;
+  redactionProfile?: "strict" | "partial";
   includeScope?: boolean;
   includeDecisions?: boolean;
   includeArtifacts?: boolean;
@@ -22,6 +25,12 @@ export function renderMarkdownReport(input: ReportInput, template: ReportTemplat
   const scope = buildScopeSection(input);
   const lines: string[] = [`# ${title}`, ""];
 
+  if (template.logoUrl?.trim()) {
+    lines.push(`![Organization Logo](${template.logoUrl.trim()})`, "");
+  }
+  if (template.organization?.trim()) {
+    lines.push(`- **Organization:** ${template.organization.trim()}`);
+  }
   if (scope.banner) {
     lines.push(`> **WARNING:** ${SCOPE_BANNER_TEXT}`, "");
   }
@@ -72,7 +81,11 @@ export function renderMarkdownReport(input: ReportInput, template: ReportTemplat
       lines.push("No exposure findings recorded.", "");
     } else {
       for (const f of artifacts.findings) {
-        lines.push(`- **[${f.severity.toUpperCase()}] ${f.title}** (${f.category})${f.evidence ? ` — \`${f.evidence}\`` : ""}`);
+        const ev =
+          f.evidence && template.redactionProfile === "strict" && f.redacted
+            ? "[REDACTED-STRICT]"
+            : f.evidence;
+        lines.push(`- **[${f.severity.toUpperCase()}] ${f.title}** (${f.category})${ev ? ` — \`${ev}\`` : ""}`);
       }
       lines.push("");
     }

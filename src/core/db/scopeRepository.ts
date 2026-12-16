@@ -108,6 +108,13 @@ export async function createProject(db: Database, name: string, description?: st
   return result.rows[0];
 }
 
+export async function listProjects(db: Database): Promise<ProjectRow[]> {
+  const result = await db.query<ProjectRow>(
+    `select project_id, project_name, description, created_at, updated_at from project order by created_at asc`,
+  );
+  return result.rows;
+}
+
 export async function createTarget(db: Database, input: CreateTargetInput): Promise<TargetRow> {
   const localScope = input.localScope === true;
   const reason = localScope ? (input.localScopeReason ?? null) : null;

@@ -13,6 +13,16 @@ import { parseHtml } from "../core/scan/parseHtml.ts";
 
 import type { ScanAuth } from "./scanBrowser.ts";
 
+/** Turn a route path into the absolute URL Mapper fetches and displays for copying. */
+export function resolveVisualRouteUrl(route: string | null, base: string | null | undefined): string | null {
+  if (!route || !base) return null;
+  try {
+    return new URL(route, base).toString();
+  } catch {
+    return route;
+  }
+}
+
 export interface RouteEvidenceRequest {
   url: string;
   localScope: boolean;

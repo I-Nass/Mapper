@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { parseHtml } from "../../core/scan/parseHtml.ts";
+import { associateCss } from "../../core/visual/cssAssociate.ts";
 import { scoreArc } from "../../core/visual/arc.ts";
 import { buildReconBundle, type ReconMode } from "../../core/visual/bundle.ts";
 import type { Device } from "../../core/visual/reconstruct.ts";
 import type { RouteEvidence } from "../../core/visual/routeEvidence.ts";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import type { SessionView } from "../session.ts";
-import { evidenceFromCrawl, fetchRouteEvidence } from "../routeEvidence.ts";
-import { ReconstructionPreview } from "../components/ReconstructionPreview.tsx";
+import { evidenceFromCrawl, fetchRouteEvidence, resolveVisualRouteUrl } from "../routeEvidence.ts";
+import { CopyButton } from "../components/CopyButton.tsx";
+import { ReconstructionPreview, type ReconRenderStatus } from "../components/ReconstructionPreview.tsx";
 
 interface VisualProps {
   session: SessionView | null;
@@ -48,11 +51,13 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
   const [consent, setConsent] = useState(false);
   const [sideBySide, setSideBySide] = useState(true);
   const [showDomDiff, setShowDomDiff] = useState(false);
+  const [forceSynthesis, setForceSynthesis] = useState(false);
+  const [renderStatus, setRenderStatus] = useState<ReconRenderStatus | null>(null);
   const [evidence, setEvidence] = useState<RouteEvidence | null>(null);
   const [loading, setLoading] = useState(false);
 
   const routeUrl = useMemo(
-    () => (session === null || route === null ? null : absolute(route, session.targetUrl)),
+    () => resolveVisualRouteUrl(route, session?.targetUrl),
     [session, route],
   );
 
@@ -189,10 +194,81 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
     return () => setPreviewNetworkLock(false);
   }, [executing]);
 
-  // A new route starts the execute consent over.
+  // A new route starts the execute consent and synthesis state over.
   useEffect(() => {
     setConsent(false);
-  }, [route]);
+    setForceSynthesis(false);
+    setRenderStatus(null);
+  }, [route, mode]);
+
+  const parsedForms = useMemo(
+    () => (evidence && evidence.html ? parseHtml(evidence.html, evidence.finalUrl).forms : []),
+    [evidence],
+  );
+
+  const pageComponents = useMemo(() => {
+    const names = [...new Set((crawl?.components ?? []).map((c) => c.name))].slice(0, 40);
+    const css = evidence?.css ?? "";
+    const matched = associateCss(names, css);
+    return {
+      forms: parsedForms,
+      components: (crawl?.components ?? []).slice(0, 40),
+      cssMatches: new Map(matched.map((m) => [m.component, m.selectors])),
+      links: evidence?.links ?? [],
+      media: evidence?.media ?? [],
+    };
+  }, [crawl, evidence, parsedForms]);
+
+  const forcedComponentBundle = useMemo(() => {
+    if (route === null || evidence === null || evidence.error !== null) return null;
+    if (!(forceSynthesis || (mode === "execute" && consent && renderStatus?.empty === true))) return null;
+
+    const formsHtml = parsedForms
+      .map(
+        (f, i) =>
+          `<form class="mapper-synth-form" onsubmit="return false"><fieldset><legend>Form ${i + 1}: ${f.method.toUpperCase()} ${f.action}</legend>${(
+            f.fields.length > 0 ? f.fields : ["input"]
+          )
+            .map(
+              (field) =>
+                `<label style="display:block;margin:6px 0">${field}<input type="text" placeholder="${field}" readonly style="display:block;width:100%;padding:6px;margin-top:2px;border:1px solid #cbd5e1;border-radius:4px"/></label>`,
+            )
+            .join("")}<button type="button" disabled style="margin-top:6px;padding:6px 12px">Submit (${f.method.toUpperCase()})</button></fieldset></form>`,
+      )
+      .join("");
+
+    const navHtml = evidence.links
+      .slice(0, 12)
+      .map((l) => `<a href="${l}" style="margin-right:10px">${l}</a>`)
+      .join("");
+
+    const compHtml = (crawl?.components ?? [])
+      .slice(0, 20)
+      .map((c) => `<span style="display:inline-block;padding:4px 8px;margin:3px;border:1px solid #94a3b8;border-radius:4px">${c.name}</span>`)
+      .join("");
+
+    const synthHtml = `<header><h1>${evidence.title ?? route}</h1></header><nav style="margin:8px 0">${navHtml}</nav><main>${
+      formsHtml || "<p>No HTML forms detected on this route.</p>"
+    }<section style="margin-top:12px"><h2>Detected Components</h2><div>${compHtml || "None"}</div></section></main>`;
+
+    return buildReconBundle(
+      route,
+      {
+        title: `${evidence.title ?? route} (Forced Component Synthesis)`,
+        html: synthHtml,
+        links: evidence.links,
+        forms: parsedForms.length,
+        resources: evidence.resources.map((r) => ({ url: r.url, kind: r.kind })),
+        observed: evidence.status > 0,
+        base: evidence.finalUrl,
+        css: evidence.css,
+        scripts: [],
+        media: evidence.media,
+      },
+      "css",
+      device,
+    );
+  }, [route, evidence, forceSynthesis, mode, consent, renderStatus, crawl, device, parsedForms]);
 
   if (session === null) {
     return (
@@ -212,7 +288,20 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
     <section className="panel panel-wide" aria-labelledby="visual-title">
       <h1 id="visual-title">Visual Reconstruction</h1>
       <p className="panel-note">
-        Route {route ?? "not selected"}. Mapper shows only evidence-backed sections. A missing section stays a placeholder.
+        Route: <code>{route ?? "not selected"}</code>
+        {routeUrl !== null ? (
+          <>
+            {" "}
+            · Full URL:{" "}
+            <a className="cell-url" href={routeUrl} target="_blank" rel="noreferrer">
+              {routeUrl}
+            </a>{" "}
+            <CopyButton label="Copy URL" value={routeUrl} />
+          </>
+        ) : null}
+      </p>
+      <p className="panel-note">
+        Mapper shows only evidence-backed sections. A missing section stays a placeholder.
       </p>
 
       {route === null ? (
@@ -305,7 +394,7 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
           <p className="panel-note">{MODES.find((entry) => entry.id === mode)?.note}</p>
 
           {(() => {
-            const activeBundle = bundle ?? offlineSynthesis!;
+            const activeBundle = forcedComponentBundle ?? bundle ?? offlineSynthesis!;
             return (
               <>
                 <p className="panel-note">
@@ -363,6 +452,29 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
                   </div>
                 ) : null}
 
+                {mode === "execute" && consent ? (
+                  <div className="form-actions">
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      aria-pressed={forceSynthesis}
+                      onClick={() => setForceSynthesis((v) => !v)}
+                    >
+                      {forceSynthesis ? "Show raw script execution" : "Force component & form synthesis"}
+                    </button>
+                  </div>
+                ) : null}
+
+                {renderStatus?.empty && mode === "execute" && consent ? (
+                  <div className="scope-banner" role="status">
+                    <strong>Live JavaScript did not mount visible content</strong>
+                    <p>
+                      Showing forced component &amp; form synthesis from parsed HTML forms, links, CSS, and JS identifiers.
+                      {renderStatus.errors.length > 0 ? ` Runtime notes: ${renderStatus.errors.join("; ")}` : ""}
+                    </p>
+                  </div>
+                ) : null}
+
                 <div
                   className={screenshotBase64 !== null && sideBySide ? "visual-compare" : undefined}
                   style={customSize ? { maxWidth: `${viewportWidth}px` } : undefined}
@@ -382,8 +494,9 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
                     ) : null}
                     <ReconstructionPreview
                       document={activeBundle.document}
-                      mode={mode === "execute" && !consent ? "css" : activeBundle.mode}
+                      mode={forcedComponentBundle ? "css" : mode === "execute" && !consent ? "css" : activeBundle.mode}
                       title={`Reconstruction of ${route}`}
+                      onRenderStatus={setRenderStatus}
                     />
                   </div>
 
@@ -437,6 +550,74 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
               </ul>
             </section>
           ) : null}
+
+          <section className="page-components-panel" aria-labelledby="page-components-title">
+            <h2 id="page-components-title">Components on This Page</h2>
+            <p className="panel-note">
+              Forms, UI/JS components, and navigation elements extracted for <code>{route}</code>.
+            </p>
+            <div className="page-components-grid">
+              <div className="page-component-card">
+                <h3>Forms &amp; Inputs ({pageComponents.forms.length})</h3>
+                {pageComponents.forms.length === 0 ? (
+                  <p className="panel-note">No forms observed on this route.</p>
+                ) : (
+                  <ul className="result-list">
+                    {pageComponents.forms.map((form, i) => (
+                      <li key={i}>
+                        <span className="method-badge">{form.method.toUpperCase()}</span>{" "}
+                        <strong className="cell-url">{form.action}</strong>
+                        <p className="panel-note">Fields: {form.fields.join(", ") || "none"}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="page-component-card">
+                <h3>UI &amp; JS Components ({pageComponents.components.length})</h3>
+                {pageComponents.components.length === 0 ? (
+                  <p className="panel-note">No components recorded in crawl.</p>
+                ) : (
+                  <ul className="result-list">
+                    {pageComponents.components.map((comp, i) => {
+                      const selectors = pageComponents.cssMatches.get(comp.name) ?? [];
+                      return (
+                        <li key={`${comp.name}-${i}`}>
+                          <strong>{comp.name}</strong>{" "}
+                          <span className={`confidence-badge confidence-${comp.confidence}`}>{comp.confidence}</span>{" "}
+                          <span className="kind-badge">{comp.origin}</span>
+                          {selectors.length > 0 ? (
+                            <p className="panel-note">CSS: {selectors.slice(0, 3).join(", ")}</p>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <div className="page-component-card">
+                <h3>Navigation &amp; Media ({pageComponents.links.length} links, {pageComponents.media.length} media)</h3>
+                {pageComponents.links.length === 0 && pageComponents.media.length === 0 ? (
+                  <p className="panel-note">No links or media observed.</p>
+                ) : (
+                  <ul className="result-list">
+                    {pageComponents.links.slice(0, 20).map((link, i) => (
+                      <li key={`lnk-${i}`} className="cell-url">
+                        Link: {link}
+                      </li>
+                    ))}
+                    {pageComponents.media.slice(0, 15).map((m, i) => (
+                      <li key={`med-${i}`} className="cell-url">
+                        Media: {m}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </section>
         </>
       )}
     </section>

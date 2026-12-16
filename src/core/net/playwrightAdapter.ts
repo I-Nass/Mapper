@@ -38,6 +38,7 @@ export interface DynamicContext {
   route(pattern: string, handler: (route: BrowserRoute) => void): Promise<void> | void;
   routeWebSocket?(pattern: string, handler: (route: BrowserWebSocketRoute) => void): Promise<void> | void;
   addCookies?(cookies: Array<{ name: string; value: string; url?: string; domain?: string; path?: string }>): Promise<void>;
+  cookies?(urls?: string | string[]): Promise<Array<{ name: string; value: string; domain?: string }>>;
   close(): Promise<void>;
 }
 
@@ -167,5 +168,40 @@ export async function renderGuarded(
     if (browser !== null) {
       await browser.close();
     }
+  }
+}
+
+export async function captureInteractiveSession(
+  url: string,
+  options: GuardOptions = {},
+): Promise<{ cookies: Array<{ name: string; value: string }>; finalUrl: string }> {
+  const module = await loadPlaywright();
+  if (module === null) {
+    throw new GuardError("invalid-configuration", "Playwright is not installed.", { url });
+  }
+  const browserGuard = createBrowserGuard(options);
+  const browser = await module.chromium.launch({ headless: false });
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  try {
+    browserGuard.install(context);
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    // Wait up to 90s or until the operator closes the page/browser.
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 90_000);
+      const p = page as unknown as { on?: (ev: string, fn: () => void) => void };
+      p.on?.("close", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    const cookies = (await context.cookies?.()) ?? [];
+    return {
+      cookies: cookies.map((c) => ({ name: c.name, value: c.value })),
+      finalUrl: page.url(),
+    };
+  } finally {
+    await context.close();
+    await browser.close();
   }
 }

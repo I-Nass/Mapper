@@ -50,7 +50,10 @@ function confidenceRank(value: Confidence): number {
   return 1;
 }
 
-export function detectTechnologies(input: TechnologyInput): TechnologyMatch[] {
+export function detectTechnologies(
+  input: TechnologyInput,
+  extraSignatures: readonly Signature[] = [],
+): TechnologyMatch[] {
   const found = new Map<string, TechnologyMatch>();
 
   const add = (name: string, category: TechnologyMatch["category"], confidence: Confidence, evidence: string): void => {
@@ -67,7 +70,7 @@ export function detectTechnologies(input: TechnologyInput): TechnologyMatch[] {
     }
   };
 
-  for (const signature of SIGNATURES) {
+  for (const signature of [...SIGNATURES, ...extraSignatures]) {
     if (matches(signature, input)) {
       add(signature.name, signature.category, signature.confidence, signature.evidence);
     }
