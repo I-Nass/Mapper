@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 
 import { analyseVulnerabilityIndicators, type VulnerabilityIndicator } from "../../core/analysis/vulnIndicators.ts";
-import { prettyPrintJs } from "../../core/analysis/prettyJs.ts";
 import type { WhiteboxCorrelationResult } from "../../core/analysis/whiteboxCorrelate.ts";
 import { buildFrameworkChecklists } from "../../core/exposure/checklists.ts";
 import { analyseExposure } from "../../core/exposure/detect.ts";
@@ -20,6 +19,7 @@ import { renderSarifReport } from "../../core/report/sarif.ts";
 import { buildUrlList } from "../../core/report/urlList.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { ScopeChip, chipLabel } from "../components/ScopeChip.tsx";
+import { SourceContextDrawer } from "../components/SourceContextDrawer.tsx";
 import { getDatabase } from "../db.ts";
 import { downloadFile } from "../download.ts";
 import { reportInputFromSession } from "../reportAdapter.ts";
@@ -38,10 +38,18 @@ interface SessionPanelProps {
   result?: ScanResult | null;
   crawl?: CrawlResult | null;
   scanning?: boolean;
+  onOpenCodeFlow?: (query: string) => void;
 }
 
 /** A session view. The chip stays visible on every view (Section 25.5). */
-export function SessionView({ session, view, result = null, crawl = null, scanning = false }: SessionPanelProps) {
+export function SessionView({
+  session,
+  view,
+  result = null,
+  crawl = null,
+  scanning = false,
+  onOpenCodeFlow,
+}: SessionPanelProps) {
   const title = TITLES[view];
   const hasData = result !== null || crawl !== null;
 
@@ -78,9 +86,9 @@ export function SessionView({ session, view, result = null, crawl = null, scanni
       {!scanning && failure !== null ? <p className="panel-note">Scan failed: {failure}</p> : null}
       {!scanning && hasData ? (
         view === "resources" ? (
-          <ResourcesBody session={session} result={result} crawl={crawl} />
+          <ResourcesBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} />
         ) : view === "findings" ? (
-          <FindingsBody session={session} result={result} crawl={crawl} />
+          <FindingsBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} />
         ) : (
           <StructureFallback result={result} crawl={crawl} />
         )
@@ -117,16 +125,17 @@ function ResourcesBody({
   session,
   result,
   crawl,
+  onOpenCodeFlow,
 }: {
   session: SessionRecord;
   result: ScanResult | null;
   crawl: CrawlResult | null;
+  onOpenCodeFlow?: (query: string) => void;
 }) {
   const [mimeFilter, setMimeFilter] = useState("all");
   const [sizeFilter, setSizeFilter] = useState<"all" | "small" | "medium" | "large">("all");
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [prettyPreview, setPrettyPreview] = useState(true);
   const [bodySearch, setBodySearch] = useState("");
   const [bodyRegex, setBodyRegex] = useState(false);
   const [showHeaders, setShowHeaders] = useState(false);
@@ -212,31 +221,12 @@ function ResourcesBody({
         </div>
 
         {previewUrl !== null ? (
-          <div className="resource-preview-drawer">
-            <div className="visual-pane-header">
-              <strong className="cell-url">Preview: {previewUrl}</strong>
-              <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
-                <label className="structure-filter">
-                  <input
-                    type="checkbox"
-                    checked={prettyPreview}
-                    onChange={(e) => setPrettyPreview(e.target.checked)}
-                  />
-                  Pretty-print JS
-                </label>
-                <button type="button" className="button button-secondary" onClick={() => setPreviewUrl(null)}>
-                  Close
-                </button>
-              </div>
-            </div>
-            <pre className="code-preview">
-              {previewBody !== null
-                ? prettyPreview && /\.(?:js|mjs|cjs)(?:[?#]|$)/i.test(previewUrl)
-                  ? prettyPrintJs(previewBody, 16_000)
-                  : previewBody.slice(0, 8000)
-                : "Body not retained in memory for this resource."}
-            </pre>
-          </div>
+          <SourceContextDrawer
+            sourceUrl={previewUrl}
+            body={previewBody}
+            onClose={() => setPreviewUrl(null)}
+            onTraceCodeFlow={onOpenCodeFlow}
+          />
         ) : null}
 
         <details className="advanced-section">
@@ -330,6 +320,15 @@ function ResourcesBody({
                       Inspect
                     </button>
                   ) : null}
+                  {onOpenCodeFlow && item.kind === "js" ? (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => onOpenCodeFlow(item.url.split(/[#/]/).pop() ?? item.url)}
+                    >
+                      Code Flow →
+                    </button>
+                  ) : null}
                   <CopyButton value={item.url} />
                 </li>
               ))}
@@ -410,10 +409,12 @@ function FindingsBody({
   session,
   result,
   crawl,
+  onOpenCodeFlow,
 }: {
   session: SessionRecord;
   result: ScanResult | null;
   crawl: CrawlResult | null;
+  onOpenCodeFlow?: (query: string) => void;
 }) {
   const [severityFilter, setSeverityFilter] = useState<"all" | "high" | "medium" | "low" | "info">("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -421,8 +422,11 @@ function FindingsBody({
   const [statuses, setStatuses] = useState<Record<string, FindingStatus>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [noteSavedKey, setNoteSavedKey] = useState<string | null>(null);
-  const [inspectFinding, setInspectFinding] = useState<DiscoveredFinding | null>(null);
-  const [prettyContext, setPrettyContext] = useState(true);
+  const [inspectContext, setInspectContext] = useState<{
+    sourceUrl: string;
+    line?: number | null;
+    highlightText?: string | null;
+  } | null>(null);
   const [customPattern, setCustomPattern] = useState("");
   const [customRules, setCustomRules] = useState<CustomRegexRule[]>([]);
   const [suppressPattern, setSuppressPattern] = useState("");
@@ -688,45 +692,15 @@ function FindingsBody({
         </div>
       </details>
 
-      {inspectFinding !== null ? (
-        <div className="resource-preview-drawer">
-          <div className="visual-pane-header">
-            <strong className="cell-url">
-              Source: {inspectFinding.sourceUrl ?? "Unknown"}
-              {inspectFinding.line ? ` (line ${inspectFinding.line}${inspectFinding.column ? `, col ${inspectFinding.column}` : ""})` : ""}
-            </strong>
-            <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
-              <label className="structure-filter">
-                <input
-                  type="checkbox"
-                  checked={prettyContext}
-                  onChange={(e) => setPrettyContext(e.target.checked)}
-                />
-                Pretty-print JS
-              </label>
-              <button type="button" className="button button-secondary" onClick={() => setInspectFinding(null)}>
-                Close
-              </button>
-            </div>
-          </div>
-          <pre className="code-preview">
-            {(() => {
-              const body = inspectFinding.sourceUrl ? crawl?.bodies?.[inspectFinding.sourceUrl] : undefined;
-              if (!body) return "File body not retained in memory for this resource.";
-              if (prettyContext && inspectFinding.sourceUrl && /\.(?:js|mjs|cjs)(?:[?#]|$)/i.test(inspectFinding.sourceUrl)) {
-                return prettyPrintJs(body, 16_000).slice(0, 6000);
-              }
-              if (!inspectFinding.line) return body.slice(0, 4000);
-              const lines = body.split("\n");
-              const start = Math.max(0, inspectFinding.line - 4);
-              const end = Math.min(lines.length, inspectFinding.line + 4);
-              return lines
-                .slice(start, end)
-                .map((l, idx) => `${start + idx + 1}: ${l.slice(0, 240)}`)
-                .join("\n");
-            })()}
-          </pre>
-        </div>
+      {inspectContext !== null ? (
+        <SourceContextDrawer
+          sourceUrl={inspectContext.sourceUrl}
+          body={crawl?.bodies?.[inspectContext.sourceUrl] ?? null}
+          targetLine={inspectContext.line}
+          highlightText={inspectContext.highlightText}
+          onClose={() => setInspectContext(null)}
+          onTraceCodeFlow={onOpenCodeFlow}
+        />
       ) : null}
 
       {routeHeaderEntries.length > 0 ? (
@@ -841,9 +815,24 @@ function FindingsBody({
                       <button
                         type="button"
                         className="button button-secondary"
-                        onClick={() => setInspectFinding(finding)}
+                        onClick={() =>
+                          setInspectContext({
+                            sourceUrl: finding.sourceUrl!,
+                            line: finding.line,
+                            highlightText: finding.reveal ?? finding.evidence,
+                          })
+                        }
                       >
                         Inspect context
+                      </button>
+                    ) : null}{" "}
+                    {onOpenCodeFlow ? (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => onOpenCodeFlow(finding.sourceUrl!.split(/[#/]/).pop() ?? finding.title)}
+                      >
+                        Trace in Code Flow →
                       </button>
                     ) : null}
                   </p>
@@ -919,7 +908,31 @@ function FindingsBody({
                 {ind.sourceUrl ? (
                   <p className="panel-note">
                     Location: <span className="cell-url">{ind.sourceUrl}</span>
-                    {ind.line ? ` · line ${ind.line}${ind.column ? `, col ${ind.column}` : ""}` : ""}
+                    {ind.line ? ` · line ${ind.line}${ind.column ? `, col ${ind.column}` : ""}` : ""}{" "}
+                    {crawl?.bodies?.[ind.sourceUrl] ? (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() =>
+                          setInspectContext({
+                            sourceUrl: ind.sourceUrl!,
+                            line: ind.line,
+                            highlightText: ind.evidence,
+                          })
+                        }
+                      >
+                        Inspect context
+                      </button>
+                    ) : null}{" "}
+                    {onOpenCodeFlow ? (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => onOpenCodeFlow(ind.sourceUrl!.split(/[#/]/).pop() ?? ind.title)}
+                      >
+                        Trace in Code Flow →
+                      </button>
+                    ) : null}
                   </p>
                 ) : null}
                 <p className="panel-note">
@@ -949,6 +962,29 @@ function FindingsBody({
             value={whiteboxDir}
             onChange={(e) => setWhiteboxDir(e.target.value)}
           />
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => {
+              const api = (
+                window as unknown as {
+                  electronAPI?: { selectDirectory?: () => Promise<string | null> };
+                }
+              ).electronAPI;
+              if (!api?.selectDirectory) {
+                setWhiteboxError("Native folder picker is available in the Electron desktop app.");
+                return;
+              }
+              void api.selectDirectory().then((chosen) => {
+                if (chosen) {
+                  setWhiteboxDir(chosen);
+                  setWhiteboxError(null);
+                }
+              });
+            }}
+          >
+            Browse folder…
+          </button>
           <button
             type="button"
             className="button button-secondary"

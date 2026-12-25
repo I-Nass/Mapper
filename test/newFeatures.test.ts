@@ -747,3 +747,24 @@ test("migration 0007 supports finding notes, crawl frontier, and scan profiles",
     await opened.db.close();
   }
 });
+
+test("parseSourceMap skips node_modules and unpacks app files beyond index 30", () => {
+  const sources: string[] = [];
+  const sourcesContent: string[] = [];
+  for (let i = 0; i < 45; i += 1) {
+    sources.push(`webpack:///./node_modules/pkg-${i}/index.js`);
+    sourcesContent.push(`export const n${i} = ${i};`);
+  }
+  sources.push("webpack:///./src/App.js", "webpack:///./src/firebaseConfig.js");
+  sourcesContent.push(
+    `export function App() { return "/dashboard"; }`,
+    `export const firebaseConfig = { apiKey: "AIzaSyTest12345678901234567890123456789" };`,
+  );
+  const unpacked = parseSourceMap(
+    JSON.stringify({ version: 3, sources, sourcesContent }),
+    "https://example.vercel.app/static/js/main.js.map",
+  );
+  assert.ok(unpacked !== null);
+  assert.ok(unpacked.sourceSnippets?.some((s) => s.path === "src/App.js"));
+  assert.ok(unpacked.sourceSnippets?.some((s) => s.path === "src/firebaseConfig.js"));
+});

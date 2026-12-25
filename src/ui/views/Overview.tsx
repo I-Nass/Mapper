@@ -19,6 +19,8 @@ interface OverviewProps {
   onCancel: () => void;
   onResume?: () => void;
   onRerunLast: () => void;
+  onRefetchKeyword?: (keyword: string) => void;
+  onOpenCodeFlow?: (query: string) => void;
   onNavigate: (tab: TabId) => void;
   onOpenSession: (session: SessionView) => void;
 }
@@ -33,6 +35,8 @@ export function Overview({
   onCancel,
   onResume,
   onRerunLast,
+  onRefetchKeyword,
+  onOpenCodeFlow,
   onNavigate,
   onOpenSession,
 }: OverviewProps) {
@@ -54,6 +58,7 @@ export function Overview({
   });
   const [newProjectName, setNewProjectName] = useState("");
   const [watchEnabled, setWatchEnabled] = useState(false);
+  const [customKeyword, setCustomKeyword] = useState("");
   const [updateStatus, setUpdateStatus] = useState<{ label: string; url?: string } | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
@@ -67,8 +72,8 @@ export function Overview({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { tag_name?: string; html_url?: string };
       const latest = data.tag_name ?? "";
-      if (!latest || latest === "v0.5.0") {
-        setUpdateStatus({ label: "Up to date (v0.5.0)" });
+      if (!latest || latest === "v0.5.1") {
+        setUpdateStatus({ label: "Up to date (v0.5.1)" });
       } else {
         setUpdateStatus({ label: `Update available: ${latest}`, url: data.html_url });
       }
@@ -139,6 +144,19 @@ export function Overview({
     const order = { high: 4, medium: 3, low: 2, info: 1 } as const;
     return [...findings].sort((a, b) => order[b.severity] - order[a.severity])[0] ?? null;
   }, [findings]);
+
+  const discoveredKeywords = useMemo(() => {
+    const candidates = ["admin", "user", "manager", "auth", "login", "api", "firebase", "profile", "settings", "dashboard", "debug"];
+    const corpus = [
+      ...(crawl?.routes ?? []).map((r) => r.path),
+      ...(crawl?.endpoints ?? []).map((e) => e.url),
+      ...(crawl?.components ?? []).map((c) => c.name),
+    ]
+      .join(" ")
+      .toLowerCase();
+    const hits = candidates.filter((kw) => corpus.includes(kw));
+    return hits.length > 0 ? hits.slice(0, 8) : ["admin", "user", "auth", "api"];
+  }, [crawl]);
 
   return (
     <section className="panel panel-wide" aria-labelledby="overview-title">
@@ -273,7 +291,54 @@ export function Overview({
                 Jump to highest finding ({topFinding.severity})
               </button>
             ) : null}
+            {onOpenCodeFlow ? (
+              <button type="button" className="button button-secondary" onClick={() => onOpenCodeFlow("")}>
+                Open Code Flow →
+              </button>
+            ) : null}
           </div>
+
+          {onRefetchKeyword ? (
+            <div className="overview-metric-box" style={{ marginTop: "0.75rem" }}>
+              <strong>Targeted refetch by role / keyword</strong>
+              <p className="panel-note">
+                Seed a read-only re-crawl around discovered roles or surfaces (e.g. admin, user, manager, auth):
+              </p>
+              <div className="keyword-chips">
+                {discoveredKeywords.map((kw) => (
+                  <button
+                    key={kw}
+                    type="button"
+                    className="button button-secondary"
+                    disabled={scanning}
+                    onClick={() => onRefetchKeyword(kw)}
+                  >
+                    Refetch “{kw}”
+                  </button>
+                ))}
+                <input
+                  type="text"
+                  className="endpoint-search"
+                  style={{ minWidth: "150px" }}
+                  aria-label="Custom refetch keyword"
+                  placeholder="Custom keyword…"
+                  value={customKeyword}
+                  onChange={(e) => setCustomKeyword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={scanning || customKeyword.trim() === ""}
+                  onClick={() => {
+                    onRefetchKeyword(customKeyword);
+                    setCustomKeyword("");
+                  }}
+                >
+                  Refetch
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {crawl?.tls || crawl?.wafDetected || highFindings.length > 0 ? (
             <div className="overview-metric-box" style={{ marginTop: "0.75rem" }}>

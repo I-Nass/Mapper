@@ -8,7 +8,7 @@
  * in src/core/net in a later phase, over IPC.
  */
 
-import { app, BrowserWindow, ipcMain, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron";
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -237,6 +237,14 @@ ipcMain.handle("mapper:capture-auth", (_event, payload) =>
 ipcMain.handle("mapper:whitebox-correlate", (_event, payload) =>
   runCli(coreScript("analysis", "whiteboxCli.ts"), payload),
 );
+
+ipcMain.handle("mapper:select-directory", async () => {
+  const res = await dialog.showOpenDialog({
+    properties: ["openDirectory"],
+    title: "Select local backend repository folder",
+  });
+  return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
+});
 
 ipcMain.handle("mapper:preview-lock", (_event, on) => {
   previewNetworkLock = on === true;

@@ -29,6 +29,7 @@ interface StructureProps {
   crawl: CrawlResult | null;
   scanning: boolean;
   onSelect: (route: string) => void;
+  codeFlowRequest?: { query: string; nonce: number } | null;
 }
 
 const KINDS: RouteKind[] = ["view", "query", "asset", "other"];
@@ -62,13 +63,20 @@ function SearchChip({
   );
 }
 
-export function Structure({ session, crawl, scanning, onSelect }: StructureProps) {
+export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest = null }: StructureProps) {
   const [view, setView] = useState<"tree" | "graph" | "3d" | "origins" | "codeflow">("tree");
   const [groupBy, setGroupBy] = useState<"hierarchy" | "confidence" | "source">("hierarchy");
   const [selected, setSelected] = useState<string | null>(null);
   const [hideAssets, setHideAssets] = useState(false);
   const [hideInternals, setHideInternals] = useState(true);
   const [flowFilter, setFlowFilter] = useState("");
+
+  useEffect(() => {
+    if (codeFlowRequest !== null) {
+      setView("codeflow");
+      setFlowFilter(codeFlowRequest.query);
+    }
+  }, [codeFlowRequest]);
   const [focus, setFocus] = useState(false);
   const [fitSignal, setFitSignal] = useState(0);
   const [search, setSearch] = useState<StructureSearch>(EMPTY_SEARCH);

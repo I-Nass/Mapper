@@ -15,6 +15,7 @@ interface EndpointsProps {
   session: SessionView | null;
   crawl: CrawlResult | null;
   scanning?: boolean;
+  onOpenCodeFlow?: (query: string) => void;
 }
 
 type KindFilter = "all" | "api" | "graphql" | "form" | "websocket";
@@ -29,7 +30,7 @@ function prefixOf(raw: string): string {
   }
 }
 
-export function Endpoints({ session, crawl, scanning = false }: EndpointsProps) {
+export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: EndpointsProps) {
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
   const [groupByPrefix, setGroupByPrefix] = useState(false);
@@ -244,6 +245,16 @@ export function Endpoints({ session, crawl, scanning = false }: EndpointsProps) 
                                 {snippet ? (
                                   <details>
                                     <summary>Inspect source</summary>
+                                    {onOpenCodeFlow ? (
+                                      <button
+                                        type="button"
+                                        className="button button-secondary"
+                                        style={{ marginBottom: "0.4rem" }}
+                                        onClick={() => onOpenCodeFlow(f.split("/").pop() ?? f)}
+                                      >
+                                        Trace in Code Flow →
+                                      </button>
+                                    ) : null}
                                     <pre className="code-preview">{snippet.content.slice(0, 4000)}</pre>
                                   </details>
                                 ) : null}

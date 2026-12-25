@@ -77,6 +77,53 @@ export const RELEASE_NOTE_SUMMARY = [
   "Results from a local host describe a local network, not the public internet.",
 ];
 
+export interface GlossaryItem {
+  term: string;
+  meaning: string;
+}
+
+export const OPERATOR_GUIDE_SECTIONS: readonly HelpSection[] = [
+  {
+    title: "How to run effective scans",
+    paragraphs: [
+      "Choose a discovery mode on the New scan tab based on how the target is built:",
+    ],
+    steps: [
+      "Direct (depth 2): Fast check of the start page and its immediate HTML links.",
+      "Link crawl (depth 5): Follows HTML links deeper across traditional multi-page sites.",
+      "JavaScript routes (depth 3): Unpacks JS bundles and public .js.map source maps to discover SPA routes, components, and API endpoints.",
+      "Deep (depth 5): Combines JS route discovery with headless browser rendering (when Playwright is installed) to capture post-JS DOM and screenshots.",
+      "Override Link depth (0–10), Max pages, Max JS size, or paste Manual seed URLs inside Crawl budget & path scope globs. Save reusable settings as a Saved profile (secrets are never saved).",
+    ],
+  },
+  {
+    title: "How the tabs connect",
+    paragraphs: [
+      "Mapper is designed as one connected reconnaissance workflow rather than isolated tabs:",
+    ],
+    steps: [
+      "Overview: Session summary, ARC score gauge, TLS/WAF status, and Targeted refetch by role/keyword (e.g. admin, user, auth).",
+      "Structure & Code Flow: Visual route tree/graph/3D map, External origins, and Code Flow (traces JS function calls and shared variable writer → reader lineage).",
+      "Visual: Safe HTML/CSS reconstruction with Refresh & Re-check, automatic CSS-in-JS extraction, route-scoped components, and Playwright screenshot comparison.",
+      "Resources: Every fetched HTML, CSS, JS, and unpacked source-map file (e.g. src/App.js, src/firebaseConfig.js) with highlighted preview and direct Code Flow links.",
+      "Endpoints: Discovered REST, GraphQL, WebSocket, and form endpoints plus unpacked source-map folder trees, exportable to OpenAPI, Postman, Bruno, and Burp/ZAP.",
+      "Findings: Passive exposure findings, Vulnerability & Susceptibility Indicators, Per-Route Header Matrix, Framework Security Checklists, and Local White-Box Correlator—each with highlighted Inspect context and Trace in Code Flow.",
+    ],
+  },
+];
+
+export const GLOSSARY_ITEMS: readonly GlossaryItem[] = [
+  { term: "Observed", meaning: "Directly seen in an HTTP response, DOM, header, or fetched bundle during the crawl." },
+  { term: "Inferred", meaning: "Derived heuristically from JS strings, source maps, or patterns; requires authorized verification." },
+  { term: "Reconstructed", meaning: "Recovered from an exposed .js.map source map or synthesized from bundle evidence." },
+  { term: "ARC Score", meaning: "Application Reconstruction Confidence across Structural, Visual, Resource, and Route evidence (0–100%)." },
+  { term: "CSR / SSR / Hybrid", meaning: "Client-Side Rendered (JS mounts DOM), Server-Side Rendered (HTML arrives complete), or Hybrid hydration." },
+  { term: "Source-Map Exposure", meaning: "A public .js.map file that reveals original unminified source files (e.g. src/App.js, configs, comments)." },
+  { term: "Confidence Score", meaning: "0–100% heuristic score weighted by pattern specificity and Shannon entropy to reduce false positives." },
+  { term: "CWE", meaning: "Common Weakness Enumeration identifier categorizing a passive vulnerability indicator (e.g. CWE-639 IDOR, CWE-79 XSS)." },
+  { term: "Code Flow", meaning: "Static call-graph and shared-variable tracer showing which JS functions call each other and read/write shared state." },
+];
+
 export const PLATFORM_HELP_SECTIONS: readonly HelpSection[] = [
   {
     title: "Running the compiled app on Linux",

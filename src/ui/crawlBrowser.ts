@@ -408,6 +408,18 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
       const unpacked = parseSourceMap(result.body, resource.url);
       if (unpacked !== null) {
         sourceMaps.push(unpacked);
+        for (const snippet of unpacked.sourceSnippets ?? []) {
+          const virtualUrl = `${resource.url}#${snippet.path}`;
+          bodies.set(virtualUrl, snippet.content);
+          addResource({
+            url: virtualUrl,
+            kind: "js",
+            contentType: "text/javascript; source-map",
+            bytes: byteLength(snippet.content),
+            sha256: null,
+          });
+          recordEndpoints(extractApiEndpoints({ js: snippet.content, sourceUrl: virtualUrl }));
+        }
         for (const comp of unpacked.components) {
           addComponent({
             name: comp,

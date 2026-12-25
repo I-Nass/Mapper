@@ -591,6 +591,15 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
             const virtualUrl = `${resource.url}#${snippet.path}`;
             sourceMapExposureBodies.set(virtualUrl, snippet.content);
             sourceMapExposureResources.push({ url: virtualUrl, kind: "js" });
+            bodies.set(virtualUrl, snippet.content);
+            addResource({
+              url: virtualUrl,
+              kind: "js",
+              contentType: "text/javascript; source-map",
+              bytes: Buffer.byteLength(snippet.content, "utf8"),
+              sha256: sha256(snippet.content),
+            });
+            recordEndpoints(extractApiEndpoints({ js: snippet.content, sourceUrl: virtualUrl }));
           }
           for (const comp of unpacked.components) {
             addComponent({

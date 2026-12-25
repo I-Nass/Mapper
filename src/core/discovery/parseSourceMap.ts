@@ -88,12 +88,14 @@ export function parseSourceMap(raw: string, mapUrl: string): UnpackedSourceMap |
   }
 
   const sourceSnippets: Array<{ path: string; content: string }> = [];
+  const MAX_APP_SNIPPETS = 120;
   if (Array.isArray(mapObj.sourcesContent)) {
-    for (let i = 0; i < Math.min(mapObj.sourcesContent.length, 30); i++) {
+    for (let i = 0; i < mapObj.sourcesContent.length; i++) {
       const content = mapObj.sourcesContent[i];
-      if (typeof content !== "string") continue;
+      if (typeof content !== "string" || content.trim() === "") continue;
       const rawPath = typeof mapObj.sources[i] === "string" ? cleanSourcePath(mapObj.sources[i] as string) : `source-${i}.js`;
-      if (!rawPath.includes("node_modules/")) {
+      if (rawPath.includes("node_modules/") || rawPath.startsWith("webpack/")) continue;
+      if (sourceSnippets.length < MAX_APP_SNIPPETS) {
         sourceSnippets.push({ path: rawPath, content: content.slice(0, 128 * 1024) });
       }
       const js = parseJs(content);

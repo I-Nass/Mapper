@@ -317,7 +317,9 @@ export function TargetForm({ onStart }: TargetFormProps) {
               </option>
             ))}
           </select>
-          <label htmlFor="crawl-depth">Link depth</label>
+          <label htmlFor="crawl-depth">
+            Link depth (preset default: {presetOf(mode).depth}, max 10)
+          </label>
           <input
             id="crawl-depth"
             type="number"

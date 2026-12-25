@@ -47,6 +47,7 @@ export function App() {
     afterId: null,
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [codeFlowRequest, setCodeFlowRequest] = useState<{ query: string; nonce: number } | null>(null);
   const crawlAbortRef = useRef<AbortController | null>(null);
   const lastStartRef = useRef<{ next: SessionView; auth?: ScanAuth; crawl?: CrawlChoice } | null>(null);
 
@@ -101,6 +102,34 @@ export function App() {
       const { next, auth, crawl } = lastStartRef.current;
       handleStart({ ...next, sessionId: `session-${Date.now()}`, startedAt: new Date().toISOString() }, auth, crawl);
     }
+  }
+
+  function handleOpenCodeFlow(query: string) {
+    setCodeFlowRequest({ query, nonce: Date.now() });
+    setTab("structure");
+  }
+
+  function handleRefetchByKeyword(keyword: string) {
+    const kw = keyword.trim().toLowerCase();
+    if (!kw || !session) return;
+    const matched = new Set<string>();
+    for (const r of crawlResult?.routes ?? []) {
+      if (r.path.toLowerCase().includes(kw)) matched.add(r.path);
+    }
+    for (const ep of crawlResult?.endpoints ?? []) {
+      if (ep.url.toLowerCase().includes(kw)) matched.add(ep.url);
+    }
+    matched.add(`/${kw}`);
+    matched.add(`/api/${kw}`);
+    const last = lastStartRef.current;
+    handleStart(
+      { ...session, sessionId: `session-${Date.now()}`, startedAt: new Date().toISOString() },
+      last?.auth,
+      {
+        ...(last?.crawl ?? { mode: "js" }),
+        seedUrls: [...matched].slice(0, 25),
+      },
+    );
   }
 
   function handleDeleteSession(sessionId: string) {
@@ -248,27 +277,49 @@ export function App() {
             onCancel={handleCancelCrawl}
             onResume={handleResumeCrawl}
             onRerunLast={handleRerunLast}
+            onRefetchKeyword={handleRefetchByKeyword}
+            onOpenCodeFlow={handleOpenCodeFlow}
             onNavigate={setTab}
             onOpenSession={handleOpen}
           />
         ) : null}
         {tab === "new" ? <TargetForm onStart={handleStart} /> : null}
         {tab === "structure" ? (
-          <Structure session={session} crawl={crawlResult} scanning={scanning} onSelect={handleSelectRoute} />
+          <Structure
+            session={session}
+            crawl={crawlResult}
+            scanning={scanning}
+            onSelect={handleSelectRoute}
+            codeFlowRequest={codeFlowRequest}
+          />
         ) : null}
         {tab === "visual" ? (
           <Visual session={session} crawl={crawlResult} route={selectedRoute} />
         ) : null}
         {tab === "resources" ? (
-          <SessionPanel session={session} view="resources" result={scanResult} crawl={crawlResult} scanning={scanning} />
+          <SessionPanel
+            session={session}
+            view="resources"
+            result={scanResult}
+            crawl={crawlResult}
+            scanning={scanning}
+            onOpenCodeFlow={handleOpenCodeFlow}
+          />
         ) : null}
         {tab === "endpoints" ? (
-          <Endpoints session={session} crawl={crawlResult} scanning={scanning} />
+          <Endpoints session={session} crawl={crawlResult} scanning={scanning} onOpenCodeFlow={handleOpenCodeFlow} />
         ) : null}
         {tab === "technology" ? <Technology session={session} result={scanResult} crawl={crawlResult} /> : null}
         {tab === "design" ? <Design session={session} result={scanResult} crawl={crawlResult} /> : null}
         {tab === "findings" ? (
-          <SessionPanel session={session} view="findings" result={scanResult} crawl={crawlResult} scanning={scanning} />
+          <SessionPanel
+            session={session}
+            view="findings"
+            result={scanResult}
+            crawl={crawlResult}
+            scanning={scanning}
+            onOpenCodeFlow={handleOpenCodeFlow}
+          />
         ) : null}
         {tab === "history" ? (
           <ScanHistory

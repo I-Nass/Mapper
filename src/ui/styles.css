@@ -1560,3 +1560,92 @@ th {
   gap: 0.35rem;
   flex-wrap: wrap;
 }
+
+/* Highlighted Source Context Drawer */
+.ctx-code-box {
+  max-height: 420px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  padding: 0.35rem 0;
+}
+
+.ctx-line {
+  display: flex;
+  padding: 0 0.65rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.ctx-line-hit {
+  background: #fef3c7;
+}
+
+.ctx-line-search {
+  background: #eff6ff;
+}
+
+.ctx-line-num {
+  width: 3.2rem;
+  flex-shrink: 0;
+  color: var(--ink-soft);
+  user-select: none;
+  text-align: right;
+  padding-right: 0.75rem;
+}
+
+.ctx-line-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ctx-match {
+  background: #fde047;
+  color: #111827;
+  padding: 0 2px;
+  border-radius: 2px;
+  font-weight: 600;
+}
+
+.ctx-search-hit {
+  background: #93c5fd;
+  color: #0f172a;
+  padding: 0 2px;
+  border-radius: 2px;
+}
+
+/* Help Glossary & Keyword Refetch */
+.glossary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.7rem;
+  margin: 0.75rem 0 0;
+}
+
+.glossary-item {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+}
+
+.glossary-item dt {
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 0.25rem;
+}
+
+.glossary-item dd {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.keyword-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  margin-top: 0.5rem;
+}

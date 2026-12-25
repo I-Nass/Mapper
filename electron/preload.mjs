@@ -14,5 +14,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
   saveArtifacts: (payload) => ipcRenderer.invoke("mapper:save-artifacts", payload),
   captureAuth: (payload) => ipcRenderer.invoke("mapper:capture-auth", payload),
   whiteboxCorrelate: (payload) => ipcRenderer.invoke("mapper:whitebox-correlate", payload),
+  selectDirectory: () => ipcRenderer.invoke("mapper:select-directory"),
   setPreviewNetworkLock: (on) => ipcRenderer.invoke("mapper:preview-lock", on),
 });
