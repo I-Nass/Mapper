@@ -205,12 +205,30 @@ ipcMain.handle("mapper:fetch-route", (_event, payload) =>
   runCli(coreScript("visual", "routeCli.ts"), payload),
 );
 
-ipcMain.handle("mapper:save-artifacts", (_event, payload) =>
-  runCli(coreScript("db", "saveArtifactsCli.ts"), {
-    ...(payload ?? {}),
-    baseDir: join(app.getPath("userData"), "artifacts"),
-  }),
-);
+ipcMain.handle("mapper:save-artifacts", (_event, payload) => {
+  const script = coreScript("db", "saveArtifactsCli.ts");
+  return new Promise((resolve, reject) => {
+    const child = spawnCore(script, [], ["pipe", "pipe", "pipe"]);
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        reject(new Error(stderr.trim() || `Mapper process exited with code ${code}.`));
+        return;
+      }
+      try {
+        resolve(JSON.parse(stdout));
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+    child.stdin.write(JSON.stringify({ ...(payload ?? {}), baseDir: join(app.getPath("userData"), "artifacts") }));
+    child.stdin.end();
+  });
+});
 
 ipcMain.handle("mapper:capture-auth", (_event, payload) =>
   runCli(coreScript("net", "authCaptureCli.ts"), payload),

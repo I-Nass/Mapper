@@ -154,7 +154,8 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
   );
   const findings = await db.query<StoredFinding>(
     `select finding_id, category, severity, title, detail, evidence, redacted, reveal, status, source_url, line, column_num
-       from finding where session_id = $1 order by severity desc, title asc`,
+       from finding where session_id = $1
+       order by case severity when 'high' then 4 when 'medium' then 3 when 'low' then 2 else 1 end desc, title asc`,
     [sessionId],
   );
 

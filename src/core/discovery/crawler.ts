@@ -426,11 +426,12 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
         headers: options.headers,
         cookies: options.cookies,
+        ...(resource.kind === "js" || resource.kind === "sourcemap" ? { maxResponseBytes: 25_000_000 } : {}),
       });
       checks.push(...result.checks);
       bodies.set(resource.url, result.body);
       for (const [name, value] of Object.entries(result.headers)) {
-        if (typeof value === "string") {
+        if (typeof value === "string" && headers[name] === undefined) {
           headers[name] = value;
         }
       }
@@ -782,7 +783,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       checks.push(...result.checks);
       bodies.set(result.url, result.body);
       for (const [name, value] of Object.entries(result.headers)) {
-        if (typeof value === "string") {
+        if (typeof value === "string" && (pages.length === 0 || headers[name] === undefined)) {
           headers[name] = value;
         }
       }
