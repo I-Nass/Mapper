@@ -34,9 +34,10 @@ interface TopNavProps {
   tab: TabId;
   onTab: (tab: TabId) => void;
   session: SessionView | null;
+  onOpenPalette?: () => void;
 }
 
-export function TopNav({ tab, onTab, session }: TopNavProps) {
+export function TopNav({ tab, onTab, session, onOpenPalette }: TopNavProps) {
   return (
     <header className="top-nav">
       <div className="brand">
@@ -72,6 +73,17 @@ export function TopNav({ tab, onTab, session }: TopNavProps) {
       </nav>
 
       <div className="nav-scope" aria-label={chipLabel(session)}>
+        {onOpenPalette ? (
+          <button
+            type="button"
+            className="nav-search-btn"
+            onClick={onOpenPalette}
+            aria-label="Open command palette (Ctrl+K)"
+            title="Quick jump (Ctrl+K)"
+          >
+            Jump… <kbd>Ctrl+K</kbd>
+          </button>
+        ) : null}
         <ScopeChip session={session} />
       </div>
     </header>

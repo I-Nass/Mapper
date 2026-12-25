@@ -54,6 +54,30 @@ export function Overview({
   });
   const [newProjectName, setNewProjectName] = useState("");
   const [watchEnabled, setWatchEnabled] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<{ label: string; url?: string } | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  async function handleCheckUpdates(): Promise<void> {
+    setCheckingUpdate(true);
+    setUpdateStatus(null);
+    try {
+      const res = await fetch("https://api.github.com/repos/I-Nass/Mapper/releases/latest", {
+        headers: { accept: "application/vnd.github+json" },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { tag_name?: string; html_url?: string };
+      const latest = data.tag_name ?? "";
+      if (!latest || latest === "v0.5.0") {
+        setUpdateStatus({ label: "Up to date (v0.5.0)" });
+      } else {
+        setUpdateStatus({ label: `Update available: ${latest}`, url: data.html_url });
+      }
+    } catch {
+      setUpdateStatus({ label: "Could not check updates (offline)" });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }
 
   useEffect(() => {
     void (async () => {
@@ -187,6 +211,25 @@ export function Overview({
             <input type="checkbox" checked={watchEnabled} onChange={(e) => setWatchEnabled(e.target.checked)} />
             Watch scan (every 5 min)
           </label>
+        ) : null}
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={() => void handleCheckUpdates()}
+          disabled={checkingUpdate}
+        >
+          {checkingUpdate ? "Checking…" : "Check for updates"}
+        </button>
+        {updateStatus ? (
+          <span className="panel-note">
+            {updateStatus.url ? (
+              <a href={updateStatus.url} target="_blank" rel="noreferrer">
+                {updateStatus.label}
+              </a>
+            ) : (
+              updateStatus.label
+            )}
+          </span>
         ) : null}
       </div>
 

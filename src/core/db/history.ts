@@ -15,6 +15,9 @@ export interface SnapshotArtifactSet {
   technologies: string[];
   findings: string[];
   components?: string[];
+  headerGrade?: string | null;
+  tlsValidTo?: string | null;
+  trackers?: string[];
 }
 
 export interface SnapshotDiff {
@@ -28,6 +31,10 @@ export interface SnapshotDiff {
   removedFindings: string[];
   addedComponents: string[];
   removedComponents: string[];
+  headerGradeChanged?: { before: string | null; after: string | null } | null;
+  tlsValidToChanged?: { before: string | null; after: string | null } | null;
+  addedTrackers?: string[];
+  removedTrackers?: string[];
 }
 
 export interface SnapshotRow {
@@ -44,6 +51,10 @@ function difference(after: readonly string[], before: readonly string[]): string
 }
 
 export function diffSnapshots(before: SnapshotArtifactSet, after: SnapshotArtifactSet): SnapshotDiff {
+  const beforeGrade = before.headerGrade ?? null;
+  const afterGrade = after.headerGrade ?? null;
+  const beforeTls = before.tlsValidTo ?? null;
+  const afterTls = after.tlsValidTo ?? null;
   return {
     addedRoutes: difference(after.routes, before.routes),
     removedRoutes: difference(before.routes, after.routes),
@@ -55,6 +66,10 @@ export function diffSnapshots(before: SnapshotArtifactSet, after: SnapshotArtifa
     removedFindings: difference(before.findings, after.findings),
     addedComponents: difference(after.components ?? [], before.components ?? []),
     removedComponents: difference(before.components ?? [], after.components ?? []),
+    headerGradeChanged: beforeGrade !== afterGrade ? { before: beforeGrade, after: afterGrade } : null,
+    tlsValidToChanged: beforeTls !== afterTls ? { before: beforeTls, after: afterTls } : null,
+    addedTrackers: difference(after.trackers ?? [], before.trackers ?? []),
+    removedTrackers: difference(before.trackers ?? [], after.trackers ?? []),
   };
 }
 

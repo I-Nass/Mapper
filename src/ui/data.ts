@@ -201,6 +201,7 @@ export async function loadPersistedScan(entry: SessionView): Promise<CrawlResult
       sourceUrl: row.source_url ?? null,
       line: row.line ?? null,
       column: row.column_num ?? null,
+      note: row.note ?? null,
     }));
 
     const pages: CrawlResult["pages"] = routes

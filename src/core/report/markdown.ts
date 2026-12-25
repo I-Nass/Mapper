@@ -86,6 +86,9 @@ export function renderMarkdownReport(input: ReportInput, template: ReportTemplat
             ? "[REDACTED-STRICT]"
             : f.evidence;
         lines.push(`- **[${f.severity.toUpperCase()}] ${f.title}** (${f.category})${ev ? ` — \`${ev}\`` : ""}`);
+        if (typeof (f as { note?: string | null }).note === "string" && (f as { note?: string | null }).note!.trim() !== "") {
+          lines.push(`  - *Analyst note:* ${(f as { note?: string | null }).note!.trim()}`);
+        }
       }
       lines.push("");
     }

@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { listScanProfiles, saveScanProfile, type ScanProfileRow } from "../../core/db/artifactRepository.ts";
 import { CRAWL_MODES, DEFAULT_MODE, presetOf, type DiscoveryMode } from "../../core/discovery/modes.ts";
+import { getDatabase } from "../db.ts";
 import {
   TOGGLE_LABEL,
   blockedTargetMessage,
@@ -36,6 +38,11 @@ export function TargetForm({ onStart }: TargetFormProps) {
   const [includeRobotsAndSitemap, setIncludeRobotsAndSitemap] = useState<boolean>(true);
   const [includePathsText, setIncludePathsText] = useState<string>("");
   const [excludePathsText, setExcludePathsText] = useState<string>("");
+  const [maxJsMb, setMaxJsMb] = useState<number>(25);
+  const [seedUrlsText, setSeedUrlsText] = useState<string>("");
+  const [profiles, setProfiles] = useState<ScanProfileRow[]>([]);
+  const [profileName, setProfileName] = useState<string>("");
+  const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [extraHeaders, setExtraHeaders] = useState<Array<{ name: string; value: string }>>([]);
   const [extraCookies, setExtraCookies] = useState<Array<{ name: string; value: string }>>([]);
   const [loginFlowEnabled, setLoginFlowEnabled] = useState<boolean>(false);
@@ -48,6 +55,61 @@ export function TargetForm({ onStart }: TargetFormProps) {
   const [captureNote, setCaptureNote] = useState<string | null>(null);
 
   const classification = classifyInput(url);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const db = await getDatabase();
+        setProfiles(await listScanProfiles(db));
+      } catch {
+        // Ignore when DB is unavailable.
+      }
+    })();
+  }, []);
+
+  function applyProfile(profile: ScanProfileRow) {
+    const cfg = profile.config_json ?? {};
+    if (typeof cfg.mode === "string") setMode(cfg.mode as DiscoveryMode);
+    if (typeof cfg.depth === "number") setDepth(cfg.depth);
+    if (typeof cfg.maxPages === "number") setMaxPages(cfg.maxPages);
+    if (typeof cfg.limiterPerMinute === "number") setLimiterPerMinute(cfg.limiterPerMinute);
+    if (typeof cfg.sameOriginOnly === "boolean") setSameOriginOnly(cfg.sameOriginOnly);
+    if (typeof cfg.includeRobotsAndSitemap === "boolean") setIncludeRobotsAndSitemap(cfg.includeRobotsAndSitemap);
+    if (typeof cfg.includePathsText === "string") setIncludePathsText(cfg.includePathsText);
+    if (typeof cfg.excludePathsText === "string") setExcludePathsText(cfg.excludePathsText);
+    if (typeof cfg.maxJsMb === "number") setMaxJsMb(cfg.maxJsMb);
+    if (typeof cfg.seedUrlsText === "string") setSeedUrlsText(cfg.seedUrlsText);
+    setProfileMsg(`Loaded profile "${profile.name}".`);
+  }
+
+  async function handleSaveProfile() {
+    const name = profileName.trim();
+    if (!name) return;
+    try {
+      const db = await getDatabase();
+      // Never store secret values (auth headers, cookies, passwords) in profiles.
+      const saved = await saveScanProfile(db, name, {
+        mode,
+        depth,
+        maxPages,
+        limiterPerMinute,
+        sameOriginOnly,
+        includeRobotsAndSitemap,
+        includePathsText,
+        excludePathsText,
+        maxJsMb,
+        seedUrlsText,
+      });
+      setProfiles((prev) => {
+        const rest = prev.filter((p) => p.name !== saved.name);
+        return [...rest, saved].sort((a, b) => a.name.localeCompare(b.name));
+      });
+      setProfileName("");
+      setProfileMsg(`Saved profile "${saved.name}" (without secrets).`);
+    } catch {
+      setProfileMsg("Could not save profile to local database.");
+    }
+  }
 
   function handleMode(next: DiscoveryMode) {
     setMode(next);
@@ -136,6 +198,8 @@ export function TargetForm({ onStart }: TargetFormProps) {
         includeRobotsAndSitemap,
         includePaths: splitGlobs(includePathsText),
         excludePaths: splitGlobs(excludePathsText),
+        maxJsBytes: Math.max(1, Math.min(100, maxJsMb)) * 1_000_000,
+        seedUrls: splitGlobs(seedUrlsText),
         loginFlow:
           loginFlowEnabled && loginUrl.trim() !== "" && loginUsername.trim() !== ""
             ? {
@@ -159,6 +223,38 @@ export function TargetForm({ onStart }: TargetFormProps) {
       </p>
 
       <form onSubmit={handleSubmit} noValidate>
+        <div className="endpoint-controls" style={{ marginTop: 0 }}>
+          <label>
+            Saved profile{" "}
+            <select
+              aria-label="Load saved scan profile"
+              defaultValue=""
+              onChange={(e) => {
+                const chosen = profiles.find((p) => p.name === e.target.value);
+                if (chosen) applyProfile(chosen);
+              }}
+            >
+              <option value="">Choose profile…</option>
+              {profiles.map((p) => (
+                <option key={p.profile_id} value={p.name}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <input
+            type="text"
+            className="endpoint-search"
+            aria-label="Profile name"
+            placeholder="Profile name (no secrets saved)"
+            value={profileName}
+            onChange={(e) => setProfileName(e.target.value)}
+          />
+          <button type="button" className="button button-secondary" onClick={() => void handleSaveProfile()}>
+            Save profile
+          </button>
+          {profileMsg ? <span className="panel-note">{profileMsg}</span> : null}
+        </div>
         <div className="field">
           <label htmlFor="target-url">Target URL</label>
           <input
@@ -296,6 +392,23 @@ export function TargetForm({ onStart }: TargetFormProps) {
               value={excludePathsText}
               onChange={(e) => setExcludePathsText(e.target.value)}
               placeholder="/logout, /static/*"
+            />
+            <label htmlFor="max-js-mb">Max JS / source-map fetch size (MB)</label>
+            <input
+              id="max-js-mb"
+              type="number"
+              min={1}
+              max={100}
+              value={maxJsMb}
+              onChange={(e) => setMaxJsMb(Math.max(1, Math.min(100, Number(e.target.value) || 25)))}
+            />
+            <label htmlFor="seed-urls">Manual seed URLs / paths (one per line)</label>
+            <textarea
+              id="seed-urls"
+              rows={3}
+              value={seedUrlsText}
+              onChange={(e) => setSeedUrlsText(e.target.value)}
+              placeholder={"/dashboard\n/api/docs"}
             />
           </details>
         </fieldset>

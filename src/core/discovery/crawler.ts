@@ -7,6 +7,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 
 import {
   GuardError,
@@ -97,6 +98,8 @@ export interface DiscoveredFinding {
   sourceUrl?: string | null;
   line?: number | null;
   column?: number | null;
+  confidenceScore?: number;
+  note?: string | null;
 }
 
 export interface CrawlOptions {
@@ -137,10 +140,27 @@ export interface CrawlOptions {
   loginFlow?: LoginFlowProfile;
   /** Optional initial frontier queue to resume a previously cancelled crawl. */
   initialQueue?: Array<{ url: string; depth: number; parentPath: string | null }>;
+  /** Maximum response size in bytes when fetching JS bundles and source maps. Default 25 MB. */
+  maxJsBytes?: number;
+  /** Optional list of known URLs or paths to seed the read-only crawl queue. */
+  seedUrls?: string[];
+}
+
+export interface CrawlAnomaly {
+  url: string;
+  kind: "server-error" | "slow-response" | "large-json";
+  detail: string;
 }
 
 export interface CrawlResult {
-  pages: Array<{ url: string; status: number; title: string | null; depth: number; duplicate?: boolean }>;
+  pages: Array<{
+    url: string;
+    status: number;
+    title: string | null;
+    depth: number;
+    duplicate?: boolean;
+    durationMs?: number;
+  }>;
   routes: DiscoveredRoute[];
   resources: DiscoveredResource[];
   components: DiscoveredComponent[];
@@ -177,6 +197,10 @@ export interface CrawlResult {
   staticBodies?: Record<string, string>;
   /** Observed HTTP response headers from the target. */
   responseHeaders?: Record<string, string>;
+  /** Observed HTTP response headers per crawled route pathname. */
+  routeHeaders?: Record<string, Record<string, string>>;
+  /** Response-time and payload anomalies flagged during the crawl. */
+  anomalies?: CrawlAnomaly[];
   /** GraphQL operations extracted from JavaScript bundles. */
   graphqlOperations?: GraphqlOperation[];
   /** WebSocket / Socket.IO / SignalR event names extracted from JavaScript bundles. */
@@ -286,6 +310,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const preset = resolveCrawlMode(mode, options.maxDepth);
   const maxDepth = preset.depth;
   const maxPages = options.maxPages ?? 40;
+  const maxJsBytes = options.maxJsBytes ?? 25_000_000;
   const sameOriginOnly = options.sameOriginOnly !== false;
   const startOrigin = new URL(start).origin;
   const limiter = createRequestLimiter(options.limiterPerMinute ?? 60);
@@ -304,6 +329,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const checks: GuardCheck[] = [];
   const bodies = new Map<string, string>();
   const headers: Record<string, string> = {};
+  const routeHeaders: Record<string, Record<string, string>> = {};
+  const anomalies: CrawlAnomaly[] = [];
   const errors: Array<{ url: string; message: string }> = [];
   const pages: CrawlResult["pages"] = [];
   const renderingRoutes = new Map<string, RenderingClassification>();
@@ -396,6 +423,9 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       if (normalized === null) {
         continue;
       }
+      if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
+        continue;
+      }
       addRoute({
         path: pathOf(normalized),
         depth,
@@ -404,9 +434,6 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         source: "html-link",
         confidence: "observed",
       });
-      if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
-        continue;
-      }
       enqueue(normalized, depth, parentPath);
     }
   };
@@ -426,7 +453,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
         headers: options.headers,
         cookies: options.cookies,
-        ...(resource.kind === "js" || resource.kind === "sourcemap" ? { maxResponseBytes: 25_000_000 } : {}),
+        ...(resource.kind === "js" || resource.kind === "sourcemap" ? { maxResponseBytes: maxJsBytes } : {}),
       });
       checks.push(...result.checks);
       bodies.set(resource.url, result.body);
@@ -645,7 +672,19 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     return null;
   };
 
-  const sitemapQueue: string[] = [`${startOrigin}/sitemap.xml`];
+  if (options.seedUrls && options.seedUrls.length > 0) {
+    for (const rawSeed of options.seedUrls) {
+      const trimmed = rawSeed.trim();
+      if (!trimmed) continue;
+      const resolved = resolveUrl(trimmed, start);
+      if (resolved === null) continue;
+      if (sameOriginOnly && new URL(resolved).origin !== startOrigin) continue;
+      enqueue(resolved, 1, "/");
+    }
+  }
+
+  const sitemapQueue: Array<{ url: string; depth: number }> = [{ url: `${startOrigin}/sitemap.xml`, depth: 0 }];
+  const visitedSitemaps = new Set<string>();
   const robotsBody = options.includeRobotsAndSitemap === false ? null : await tryDiscoveryFile(`${startOrigin}/robots.txt`);
   if (robotsBody !== null) {
     addResource({
@@ -672,17 +711,32 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     }
     for (const sm of parsedRobots.sitemaps) {
       if (!sameOriginOnly || new URL(sm).origin === startOrigin) {
-        if (!sitemapQueue.includes(sm)) sitemapQueue.push(sm);
+        if (!sitemapQueue.some((entry) => entry.url === sm)) {
+          sitemapQueue.push({ url: sm, depth: 0 });
+        }
       }
     }
   }
 
   if (options.includeRobotsAndSitemap !== false) {
-    for (const smUrl of sitemapQueue.slice(0, 3)) {
-      const smBody = await tryDiscoveryFile(smUrl);
-      if (smBody === null || !/<\s*(?:urlset|sitemapindex)\b/i.test(smBody)) continue;
+    while (sitemapQueue.length > 0 && visitedSitemaps.size < 8) {
+      const nextSm = sitemapQueue.shift();
+      if (nextSm === undefined || visitedSitemaps.has(nextSm.url)) continue;
+      visitedSitemaps.add(nextSm.url);
+
+      let smBody = await tryDiscoveryFile(nextSm.url);
+      if (smBody === null) continue;
+      if (/\.xml\.gz(?:[?#]|$)/i.test(nextSm.url)) {
+        try {
+          const unzipped = gunzipSync(Buffer.from(smBody, "latin1"), { maxOutputLength: 5_000_000 });
+          smBody = unzipped.toString("utf8");
+        } catch {
+          continue;
+        }
+      }
+      if (!/<\s*(?:urlset|sitemapindex)\b/i.test(smBody)) continue;
       addResource({
-        url: smUrl,
+        url: nextSm.url,
         kind: "other",
         contentType: "application/xml",
         bytes: Buffer.byteLength(smBody, "utf8"),
@@ -690,7 +744,11 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       });
       const parsedSm = parseSitemapXml(smBody);
       for (const loc of parsedSm.urls.slice(0, 50)) {
-        if (sameOriginOnly && new URL(loc).origin !== startOrigin) continue;
+        try {
+          if (sameOriginOnly && new URL(loc).origin !== startOrigin) continue;
+        } catch {
+          continue;
+        }
         const p = pathOf(loc);
         addRoute({
           path: p,
@@ -701,6 +759,18 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
           confidence: "inferred",
         });
         enqueue(loc, 1, "/");
+      }
+      if (nextSm.depth < 2) {
+        for (const nested of parsedSm.nestedSitemaps) {
+          try {
+            if (sameOriginOnly && new URL(nested).origin !== startOrigin) continue;
+          } catch {
+            continue;
+          }
+          if (!visitedSitemaps.has(nested) && !sitemapQueue.some((e) => e.url === nested)) {
+            sitemapQueue.push({ url: nested, depth: nextSm.depth + 1 });
+          }
+        }
       }
     }
   }
@@ -771,7 +841,9 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     });
 
     let data: PageData;
+    let durationMs = 0;
     try {
+      const t0 = Date.now();
       const result = await secureFetch(entry.url, {
         localScope: options.localScope === true,
         localScopeReason: options.localScopeReason ?? null,
@@ -780,12 +852,32 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         headers: options.headers,
         cookies: options.cookies,
       });
+      durationMs = Date.now() - t0;
       checks.push(...result.checks);
       bodies.set(result.url, result.body);
+      const pageHdrs: Record<string, string> = {};
       for (const [name, value] of Object.entries(result.headers)) {
-        if (typeof value === "string" && (pages.length === 0 || headers[name] === undefined)) {
-          headers[name] = value;
+        if (typeof value === "string") {
+          pageHdrs[name.toLowerCase()] = value;
+          if (pages.length === 0 || headers[name] === undefined) {
+            headers[name] = value;
+          }
         }
+      }
+      routeHeaders[pathOf(result.url)] = pageHdrs;
+      if (result.status >= 500) {
+        anomalies.push({ url: result.url, kind: "server-error", detail: `HTTP ${result.status}` });
+      }
+      if (durationMs > 2500) {
+        anomalies.push({ url: result.url, kind: "slow-response", detail: `${durationMs} ms` });
+      }
+      const ct = pageHdrs["content-type"] ?? "";
+      if (/json/i.test(ct) && Buffer.byteLength(result.body, "utf8") > 500_000) {
+        anomalies.push({
+          url: result.url,
+          kind: "large-json",
+          detail: `${Math.round(Buffer.byteLength(result.body, "utf8") / 1024)} KB JSON payload`,
+        });
       }
       const parsed = parseHtml(result.body, result.url);
       ssrStates.push(...extractSsrState(result.body, result.url));
@@ -832,6 +924,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       status: data.status,
       title: data.title,
       depth: data.depth,
+      durationMs,
       ...(duplicate ? { duplicate: true } : {}),
     });
     const pagePath = pathOf(data.url);
@@ -1024,6 +1117,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     endpoints,
     sourceMaps,
     responseHeaders: Object.keys(headers).length > 0 ? headers : undefined,
+    routeHeaders: Object.keys(routeHeaders).length > 0 ? routeHeaders : undefined,
+    anomalies: anomalies.length > 0 ? anomalies : undefined,
     graphqlOperations: graphqlOperations.length > 0 ? graphqlOperations : undefined,
     realtimeEvents: realtimeEvents.length > 0 ? realtimeEvents : undefined,
     trackers: trackers.length > 0 ? trackers : undefined,

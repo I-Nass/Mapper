@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { CommandPalette } from "./components/CommandPalette.tsx";
 import { FirstRunNote } from "./components/FirstRunNote.tsx";
 import { StatusBar } from "./components/StatusBar.tsx";
 import { TargetForm } from "./components/TargetForm.tsx";
@@ -45,8 +46,20 @@ export function App() {
     beforeId: null,
     afterId: null,
   });
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const crawlAbortRef = useRef<AbortController | null>(null);
   const lastStartRef = useRef<{ next: SessionView; auth?: ScanAuth; crawl?: CrawlChoice } | null>(null);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   function handleCancelCrawl() {
     crawlAbortRef.current?.abort();
@@ -70,6 +83,8 @@ export function App() {
       includeRobotsAndSitemap: crawl?.includeRobotsAndSitemap,
       includePaths: crawl?.includePaths,
       excludePaths: crawl?.excludePaths,
+      maxJsBytes: crawl?.maxJsBytes,
+      seedUrls: crawl?.seedUrls,
       loginFlow: crawl?.loginFlow,
       initialQueue: crawlResult.remainingQueue,
       signal: controller.signal,
@@ -143,6 +158,8 @@ export function App() {
           includeRobotsAndSitemap: crawl?.includeRobotsAndSitemap,
           includePaths: crawl?.includePaths,
           excludePaths: crawl?.excludePaths,
+          maxJsBytes: crawl?.maxJsBytes,
+          seedUrls: crawl?.seedUrls,
           loginFlow: crawl?.loginFlow,
           signal: controller.signal,
           onProgress: (progress) => setCrawlProgress(progress),
@@ -204,7 +221,16 @@ export function App() {
 
   return (
     <div className="app">
-      <TopNav tab={tab} onTab={setTab} session={session} />
+      <TopNav tab={tab} onTab={setTab} session={session} onOpenPalette={() => setPaletteOpen(true)} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onTab={setTab}
+        onSelectRoute={handleSelectRoute}
+        onOpenSession={handleOpen}
+        crawl={crawlResult}
+        sessions={sessions}
+      />
 
       <main className="app-main">
         <div className="app-column">

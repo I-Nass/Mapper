@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
+import { isInternalNoiseRoute } from "../../core/discovery/modes.ts";
+import { traceCodeFlow } from "../../core/analysis/codeFlow.ts";
+import { analyseDeadRoutesAndCss } from "../../core/visual/cssInJs.ts";
 import { RENDERING_LABELS } from "../../core/rendering/classify.ts";
 import type {
   Confidence,
@@ -60,19 +63,45 @@ function SearchChip({
 }
 
 export function Structure({ session, crawl, scanning, onSelect }: StructureProps) {
-  const [view, setView] = useState<"tree" | "graph" | "3d" | "origins">("tree");
+  const [view, setView] = useState<"tree" | "graph" | "3d" | "origins" | "codeflow">("tree");
   const [groupBy, setGroupBy] = useState<"hierarchy" | "confidence" | "source">("hierarchy");
   const [selected, setSelected] = useState<string | null>(null);
   const [hideAssets, setHideAssets] = useState(false);
+  const [hideInternals, setHideInternals] = useState(true);
+  const [flowFilter, setFlowFilter] = useState("");
   const [focus, setFocus] = useState(false);
   const [fitSignal, setFitSignal] = useState(0);
   const [search, setSearch] = useState<StructureSearch>(EMPTY_SEARCH);
   const [depthLimit, setDepthLimit] = useState<number | null>(null);
 
+  const noiseCount = useMemo(
+    () => (crawl?.routes ?? []).filter((entry) => isInternalNoiseRoute(entry.path)).length,
+    [crawl],
+  );
+
   const routes = useMemo(() => {
-    const all = crawl?.routes ?? [];
-    return hideAssets ? all.filter((entry) => classifyPath(entry.path) !== "asset") : all;
-  }, [crawl, hideAssets]);
+    let all = crawl?.routes ?? [];
+    if (hideAssets) all = all.filter((entry) => classifyPath(entry.path) !== "asset");
+    if (hideInternals) all = all.filter((entry) => !isInternalNoiseRoute(entry.path));
+    return all;
+  }, [crawl, hideAssets, hideInternals]);
+
+  const codeFlow = useMemo(
+    () => (view === "codeflow" && crawl?.bodies ? traceCodeFlow(crawl.bodies, flowFilter) : null),
+    [view, crawl, flowFilter],
+  );
+
+  const deadReport = useMemo(
+    () =>
+      crawl
+        ? analyseDeadRoutesAndCss({
+            routes: crawl.routes,
+            pages: crawl.pages,
+            bodies: crawl.bodies ?? {},
+          })
+        : null,
+    [crawl],
+  );
 
   const tree = useMemo(() => (crawl === null ? null : buildRouteTree(routes)), [crawl, routes]);
   const graph = useMemo(() => (tree === null ? null : toGraph(tree)), [tree]);
@@ -253,6 +282,9 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
             <button type="button" className={`button ${view === "origins" ? "button-primary" : "button-secondary"}`} onClick={() => setView("origins")}>
               External origins ({externalOrigins.length})
             </button>
+            <button type="button" className={`button ${view === "codeflow" ? "button-primary" : "button-secondary"}`} onClick={() => setView("codeflow")}>
+              Code Flow
+            </button>
             <button
               type="button"
               className="button button-secondary"
@@ -287,6 +319,15 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
               <input type="checkbox" checked={hideAssets} onChange={(event) => setHideAssets(event.target.checked)} />
               Hide asset paths (images, scripts, styles)
             </label>
+            <label className="structure-filter">
+              <input type="checkbox" checked={hideInternals} onChange={(event) => setHideInternals(event.target.checked)} />
+              Hide dev/framework internals{noiseCount > 0 ? ` (${noiseCount})` : ""}
+            </label>
+            {deadReport && (deadReport.deadRoutes.length > 0 || deadReport.unusedCssClasses.length > 0) ? (
+              <span className="kind-badge">
+                {deadReport.deadRoutes.length} unobserved/dead · {deadReport.unusedCssClasses.length} unused CSS classes
+              </span>
+            ) : null}
 
             {view === "tree" ? (
               <label className="structure-filter">
@@ -454,6 +495,77 @@ export function Structure({ session, crawl, scanning, onSelect }: StructureProps
                     </ul>
                   )}
                 </>
+              ) : null}
+              {view === "codeflow" ? (
+                <div>
+                  <div className="endpoint-controls">
+                    <input
+                      type="search"
+                      className="endpoint-search"
+                      aria-label="Filter functions or variables"
+                      placeholder="Filter function, variable, or behavior (e.g. calls-api)…"
+                      value={flowFilter}
+                      onChange={(e) => setFlowFilter(e.target.value)}
+                    />
+                    <span className="panel-note">
+                      {codeFlow
+                        ? `${codeFlow.functions.length} of ${codeFlow.totalFunctions} functions · ${codeFlow.sharedVariables.length} shared state links`
+                        : "No JS bodies retained in memory for Code Flow analysis."}
+                    </span>
+                  </div>
+                  {codeFlow && codeFlow.sharedVariables.length > 0 ? (
+                    <details className="advanced-section" open>
+                      <summary>Shared State &amp; Variable Lineage ({codeFlow.sharedVariables.length})</summary>
+                      <ul className="result-list">
+                        {codeFlow.sharedVariables.slice(0, 25).map((link) => (
+                          <li key={link.variable}>
+                            <code>{link.variable}</code>{" "}
+                            <span className="panel-note">
+                              written by <strong>{link.writers.join(", ")}</strong> → read by{" "}
+                              <strong>{link.readers.join(", ")}</strong>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
+                  {codeFlow && codeFlow.functions.length > 0 ? (
+                    <div className="codeflow-grid">
+                      {codeFlow.functions.slice(0, 60).map((fn) => (
+                        <article key={fn.id} className="codeflow-card">
+                          <h3>
+                            <code>{fn.name}()</code>
+                            {fn.exported ? <span className="kind-badge">export</span> : null}
+                            <span className="panel-note">:{fn.line}</span>
+                          </h3>
+                          {fn.behaviors.length > 0 ? (
+                            <div>
+                              {fn.behaviors.map((b) => (
+                                <span key={b} className="behavior-pill">
+                                  {b}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                          {fn.calls.length > 0 ? (
+                            <p className="panel-note">Calls → {fn.calls.join(", ")}</p>
+                          ) : null}
+                          {fn.calledBy.length > 0 ? (
+                            <p className="panel-note">Called by ← {fn.calledBy.join(", ")}</p>
+                          ) : null}
+                          {fn.writes.length > 0 ? (
+                            <p className="panel-note">Writes: {fn.writes.slice(0, 6).join(", ")}</p>
+                          ) : null}
+                          {fn.reads.length > 0 ? (
+                            <p className="panel-note">Reads: {fn.reads.slice(0, 6).join(", ")}</p>
+                          ) : null}
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="empty-state">No JS functions extracted for this filter.</p>
+                  )}
+                </div>
               ) : null}
             </div>
 

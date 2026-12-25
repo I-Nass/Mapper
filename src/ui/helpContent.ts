@@ -7,10 +7,16 @@
 
 import { AUTHORIZATION_LABEL, MIN_REASON_LENGTH, TOGGLE_LABEL } from "./scopeForm.ts";
 
+export interface HelpCommand {
+  label: string;
+  command: string;
+}
+
 export interface HelpSection {
   title: string;
   paragraphs: string[];
   steps?: string[];
+  commands?: HelpCommand[];
 }
 
 export const HELP_INTRO =
@@ -69,6 +75,55 @@ export const RELEASE_NOTE_SUMMARY = [
   "Local and private scope is off by default for each target.",
   "The switch needs a reason and a confirmation of authorization.",
   "Results from a local host describe a local network, not the public internet.",
+];
+
+export const PLATFORM_HELP_SECTIONS: readonly HelpSection[] = [
+  {
+    title: "Running the compiled app on Linux",
+    paragraphs: [
+      "Compiled Linux releases ship as .AppImage (portable), .deb (Ubuntu/Debian/Kali), and .rpm (Fedora/RHEL). No Node.js installation is required.",
+      "Local PGlite scan history, triage notes, and saved scan profiles are stored under ~/.config/Mapper/. When using Findings → Local White-Box Correlator, enter a Linux folder path such as /home/<user>/projects/app.",
+    ],
+    commands: [
+      { label: "Make AppImage executable", command: "chmod +x Mapper-*.AppImage" },
+      { label: "Run AppImage", command: "./Mapper-*.AppImage" },
+      {
+        label: "Run AppImage if Chromium sandbox blocks root / Kali / Ubuntu 24.04",
+        command: "./Mapper-*.AppImage --no-sandbox",
+      },
+      {
+        label: "Run AppImage without FUSE (libfuse2)",
+        command: "./Mapper-*.AppImage --appimage-extract-and-run",
+      },
+      { label: "Install .deb (Ubuntu / Debian / Kali)", command: "sudo apt install ./Mapper-*.deb" },
+      { label: "Install .rpm (Fedora / RHEL)", command: "sudo dnf install ./Mapper-*.rpm" },
+      { label: "Launch installed package", command: "mapper" },
+      { label: "Launch installed package as root", command: "mapper --no-sandbox" },
+    ],
+  },
+  {
+    title: "Running the compiled app on Windows",
+    paragraphs: [
+      "Compiled Windows releases ship as a Portable .exe (run anywhere, no install) and a Setup .exe (Start Menu and Desktop shortcuts). No Node.js installation is required.",
+      "Local PGlite scan history, triage notes, and saved scan profiles are stored under %APPDATA%\\Mapper\\.",
+    ],
+    steps: [
+      "Download Mapper-*.exe (portable) or Mapper Setup *.exe (installer) from GitHub Releases.",
+      "If Windows SmartScreen warns on an unsigned open-source build, click More info → Run anyway.",
+      "To scan local targets such as http://localhost:3000 or LAN hosts, turn on the Local scope switch on the New scan tab.",
+      "For Findings → Local White-Box Correlator, enter a Windows repository path such as C:\\Users\\<you>\\Projects\\app.",
+    ],
+  },
+  {
+    title: "Quick workflow shortcuts (Windows & Linux)",
+    paragraphs: ["Use these shortcuts and actions across both desktop platforms:"],
+    steps: [
+      "Ctrl+K opens the Command Palette to jump directly to any tab, route, endpoint, finding, or saved session.",
+      "Visual → Refresh & Re-check forces a fresh fetch and re-runs CSS-in-JS extraction and ARC scoring.",
+      "Structure → Code Flow traces JS function calls, behavioral tags, and shared variable writer → reader lineage.",
+      "Overview → Check for updates queries the latest GitHub Release tag on demand.",
+    ],
+  },
 ];
 
 export const HELP_TAB_LABEL = "Local scope help";

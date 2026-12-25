@@ -553,3 +553,197 @@ test("correlateWhiteboxSource maps endpoints to local backend files and flags st
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+import { isInternalNoiseRoute } from "../src/core/discovery/modes.ts";
+import { prettyPrintJs } from "../src/core/analysis/prettyJs.ts";
+import { traceCodeFlow } from "../src/core/analysis/codeFlow.ts";
+import { analyseDeadRoutesAndCss, extractCssFromJs } from "../src/core/visual/cssInJs.ts";
+import { buildFrameworkChecklists } from "../src/core/exposure/checklists.ts";
+import { shannonEntropy } from "../src/core/exposure/detect.ts";
+import {
+  loadCrawlFrontier,
+  listScanProfiles,
+  saveCrawlFrontier,
+  saveScanProfile,
+  updateFindingNote,
+  loadSessionArtifacts,
+  saveArtifacts,
+} from "../src/core/db/artifactRepository.ts";
+import { openDatabase } from "../src/core/db/index.ts";
+import { createProject, createTarget, startSession } from "../src/core/db/scopeRepository.ts";
+
+test("isInternalNoiseRoute filters dev-server and framework internal paths", () => {
+  assert.equal(isInternalNoiseRoute("/webpack-dev-server/ws"), true);
+  assert.equal(isInternalNoiseRoute("/__manifest"), true);
+  assert.equal(isInternalNoiseRoute("/socket.io/?EIO=4"), true);
+  assert.equal(isInternalNoiseRoute("/_next/data/abc/index.json"), true);
+  assert.equal(isInternalNoiseRoute("/dashboard/orders"), false);
+  assert.equal(isInternalNoiseRoute("/api/v1/users"), false);
+});
+
+test("prettyPrintJs formats minified JS without corrupting string literals", () => {
+  const formatted = prettyPrintJs(`function a(){const s="x;y{z}";fetch("/api/1");return s;}`);
+  assert.ok(formatted.includes("\n"), "output should contain newlines");
+  assert.ok(formatted.includes('"x;y{z}"'), "string literal must remain intact");
+});
+
+test("traceCodeFlow captures calls, behaviors, and shared variable writer->reader lineage", () => {
+  const graph = traceCodeFlow({
+    "https://example.com/app.js": `
+      let currentUser = null;
+      export async function login(inputEl) {
+        const creds = inputEl.value;
+        const res = await fetch("/api/login");
+        currentUser = await res.json();
+        renderHeader();
+      }
+      function renderHeader() {
+        document.querySelector("#user").innerHTML = currentUser.name;
+      }
+    `,
+  });
+  const login = graph.functions.find((f) => f.name === "login");
+  assert.ok(login);
+  assert.ok(login.exported);
+  assert.ok(login.calls.includes("renderHeader"));
+  assert.ok(login.behaviors.includes("calls-api"));
+  assert.ok(login.behaviors.includes("reads-input"));
+  const header = graph.functions.find((f) => f.name === "renderHeader");
+  assert.ok(header);
+  assert.ok(header.calledBy.includes("login"));
+  assert.ok(header.behaviors.includes("mutates-dom"));
+  const shared = graph.sharedVariables.find((v) => v.variable === "currentUser");
+  assert.ok(shared);
+  assert.ok(shared.writers.includes("login"));
+  assert.ok(shared.readers.includes("renderHeader"));
+});
+
+test("extractCssFromJs and analyseDeadRoutesAndCss work", () => {
+  const css = extractCssFromJs([
+    "const sharedHeaderStyles = `header { display: flex; background: #fff; } .unused-hero { color: red; }`;",
+  ]);
+  assert.ok(css.includes("display: flex"));
+  const report = analyseDeadRoutesAndCss({
+    routes: [
+      { path: "/", depth: 0, parentPath: null, observed: true, source: "html-link", confidence: "observed" },
+      { path: "/ghost", depth: 1, parentPath: "/", observed: false, source: "js-route", confidence: "inferred" },
+    ],
+    pages: [{ url: "https://example.com/", status: 200, title: "Home", depth: 0 }],
+    bodies: {
+      "https://example.com/": `<div class="used-box">hi</div>`,
+      "https://example.com/main.css": `.used-box { color: blue; } .orphan-style { margin: 0; }`,
+    },
+  });
+  assert.deepEqual(report.deadRoutes.map((r) => r.path), ["/ghost"]);
+  assert.ok(report.unusedCssClasses.includes("orphan-style"));
+  assert.ok(!report.unusedCssClasses.includes("used-box"));
+});
+
+test("buildFrameworkChecklists returns tailored defensive checks", () => {
+  const items = buildFrameworkChecklists(["Next.js", "Django", "GraphQL"]);
+  assert.ok(items.some((i) => i.framework === "Next.js"));
+  assert.ok(items.some((i) => i.framework === "Django"));
+  assert.ok(items.some((i) => i.framework === "GraphQL"));
+});
+
+test("shannonEntropy and cross-file deduplication work in analyseExposure", () => {
+  assert.ok(shannonEntropy("aaaaaaa") < 0.1);
+  assert.ok(shannonEntropy("aB3$kL9#pQ2!xZ7&") > 3.5);
+
+  const secret = "AIzaSyCyTJvsmXLedEMw_H5ZkiMFZPBBAsVi4oE";
+  const findings = analyseExposure({
+    resources: [
+      { url: "https://example.com/app.js", kind: "js" },
+      { url: "https://example.com/app.js.map#src/config.ts", kind: "js" },
+    ],
+    bodies: new Map([
+      ["https://example.com/app.js", `const k = "${secret}";`],
+      ["https://example.com/app.js.map#src/config.ts", `export const k = "${secret}";`],
+    ]),
+  });
+  const googleKeys = findings.filter((f) => f.title === "Possible Google API key");
+  assert.equal(googleKeys.length, 1);
+  assert.equal(googleKeys[0].sourceUrl, "https://example.com/app.js.map#src/config.ts");
+  assert.ok(googleKeys[0].detail.includes("compiled bundle"));
+  assert.ok((googleKeys[0].confidenceScore ?? 0) >= 80);
+});
+
+test("diffSnapshots detects header grade, TLS expiry, and tracker drift", () => {
+  const diff = diffSnapshots(
+    {
+      routes: ["/"],
+      resources: [],
+      technologies: [],
+      findings: [],
+      headerGrade: "A",
+      tlsValidTo: "2027-01-01",
+      trackers: ["GA4"],
+    },
+    {
+      routes: ["/"],
+      resources: [],
+      technologies: [],
+      findings: [],
+      headerGrade: "C",
+      tlsValidTo: "2027-06-01",
+      trackers: ["GA4", "Hotjar"],
+    },
+  );
+  assert.deepEqual(diff.headerGradeChanged, { before: "A", after: "C" });
+  assert.deepEqual(diff.tlsValidToChanged, { before: "2027-01-01", after: "2027-06-01" });
+  assert.deepEqual(diff.addedTrackers, ["Hotjar"]);
+});
+
+test("migration 0007 supports finding notes, crawl frontier, and scan profiles", async () => {
+  const opened = await openDatabase();
+  try {
+    const project = await createProject(opened.db, "Wave Test", "unit");
+    const target = await createTarget(opened.db, {
+      projectId: project.project_id,
+      targetUrl: "https://example.com",
+      targetDomain: "example.com",
+      localScope: false,
+    });
+    const session = await startSession(opened.db, target.target_id, {
+      sessionType: "unauthenticated",
+      configuration: {},
+    });
+    await saveArtifacts(opened.db, session.session_id, {
+      pages: [],
+      routes: [],
+      resources: [],
+      components: [],
+      relationships: [],
+      findings: [
+        {
+          category: "config-disclosure",
+          severity: "low",
+          title: "Debug flag",
+          detail: "Found flag",
+          evidence: "DEBUG=true",
+          redacted: false,
+          reveal: null,
+        },
+      ],
+      checks: [],
+      blocked: [],
+      errors: [],
+    });
+    await updateFindingNote(opened.db, session.session_id, "Debug flag", "DEBUG=true", "Accepted in staging");
+    const loaded = await loadSessionArtifacts(opened.db, session.session_id);
+    assert.equal(loaded.findings[0].note, "Accepted in staging");
+
+    await saveCrawlFrontier(opened.db, session.session_id, "https://example.com", [
+      { url: "https://example.com/next", depth: 1, parentPath: "/" },
+    ]);
+    const frontier = await loadCrawlFrontier(opened.db, session.session_id);
+    assert.ok(frontier);
+    assert.equal(frontier.queue.length, 1);
+
+    await saveScanProfile(opened.db, "Default Public", { mode: "js", maxPages: 25 });
+    const profiles = await listScanProfiles(opened.db);
+    assert.ok(profiles.some((p) => p.name === "Default Public"));
+  } finally {
+    await opened.db.close();
+  }
+});

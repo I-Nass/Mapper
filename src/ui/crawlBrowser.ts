@@ -56,6 +56,8 @@ export interface CrawlRunOptions {
   includeRobotsAndSitemap?: boolean;
   includePaths?: string[];
   excludePaths?: string[];
+  maxJsBytes?: number;
+  seedUrls?: string[];
   loginFlow?: import("../core/net/playwrightAdapter.ts").LoginFlowProfile;
   initialQueue?: Array<{ url: string; depth: number; parentPath: string | null }>;
   auth?: ScanAuth;
@@ -79,6 +81,8 @@ export interface CrawlChoice {
   includeRobotsAndSitemap?: boolean;
   includePaths?: string[];
   excludePaths?: string[];
+  maxJsBytes?: number;
+  seedUrls?: string[];
   loginFlow?: import("../core/net/playwrightAdapter.ts").LoginFlowProfile;
 }
 
@@ -247,6 +251,9 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
       if (normalized === null) {
         continue;
       }
+      if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
+        continue;
+      }
       addRoute({
         path: pathOf(normalized),
         depth,
@@ -255,9 +262,6 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
         source: "html-link",
         confidence: "observed",
       });
-      if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
-        continue;
-      }
       enqueue(normalized, depth, parentPath);
     }
   };
@@ -458,6 +462,17 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
     queue.push({ url: rawUrl, depth, parentPath });
   };
 
+  if (options.seedUrls && options.seedUrls.length > 0) {
+    for (const rawSeed of options.seedUrls) {
+      const trimmed = rawSeed.trim();
+      if (!trimmed) continue;
+      const resolved = safeResolve(trimmed, start);
+      if (resolved === null) continue;
+      if (sameOriginOnly && new URL(resolved).origin !== startOrigin) continue;
+      enqueue(resolved, 1, "/");
+    }
+  }
+
   while (queue.length > 0 && pages.length < maxPages) {
     if (options.signal?.aborted) {
       cancelled = true;
@@ -517,6 +532,9 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
       if (normalized === null) {
         continue;
       }
+      if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
+        continue;
+      }
       addRoute({
         path: pathOf(normalized),
         depth: entry.depth + 1,
@@ -525,9 +543,6 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
         source: "html-link",
         confidence: "observed",
       });
-      if (sameOriginOnly && new URL(normalized).origin !== startOrigin) {
-        continue;
-      }
       enqueue(normalized, entry.depth + 1, pagePath);
     }
 

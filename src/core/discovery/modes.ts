@@ -124,3 +124,11 @@ export function isPathInScope(
   }
   return true;
 }
+
+const INTERNAL_NOISE_PATH =
+  /^\/(?:webpack-dev-server|__manifest|socket\.io|engine\.io|_next\/data|@vite|@react-refresh|sockjs-node|__webpack_hmr|ws(?:\/|$))/i;
+
+/** True when a route path looks like a dev-server or framework internal endpoint. */
+export function isInternalNoiseRoute(path: string): boolean {
+  return INTERNAL_NOISE_PATH.test(path.trim());
+}

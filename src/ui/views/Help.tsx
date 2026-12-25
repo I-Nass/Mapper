@@ -1,7 +1,9 @@
+import { CopyButton } from "../components/CopyButton.tsx";
 import {
   FIRST_RUN_NOTE,
   HELP_INTRO,
   HELP_SECTIONS,
+  PLATFORM_HELP_SECTIONS,
   RELEASE_NOTE_SUMMARY,
 } from "../helpContent.ts";
 
@@ -23,6 +25,34 @@ export function Help() {
                 <li key={step}>{step}</li>
               ))}
             </ol>
+          )}
+        </section>
+      ))}
+
+      {PLATFORM_HELP_SECTIONS.map((section, index) => (
+        <section key={section.title} className="help-section" aria-labelledby={`help-platform-${index}`}>
+          <h2 id={`help-platform-${index}`}>{section.title}</h2>
+          {section.paragraphs.map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+          {section.steps === undefined ? null : (
+            <ol className="help-steps">
+              {section.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          )}
+          {section.commands === undefined ? null : (
+            <ul className="result-list">
+              {section.commands.map((item) => (
+                <li key={item.command} className="resource-row">
+                  <span>
+                    <strong>{item.label}:</strong> <code>{item.command}</code>
+                  </span>
+                  <CopyButton label="Copy" value={item.command} />
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       ))}

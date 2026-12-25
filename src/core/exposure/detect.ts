@@ -29,6 +29,8 @@ export interface Disclosure {
   sourceUrl?: string | null;
   line?: number | null;
   column?: number | null;
+  /** Heuristic confidence score (0-100), weighted by Shannon entropy for secret-like matches. */
+  confidenceScore?: number;
 }
 
 export interface ExposureResource {
@@ -80,6 +82,38 @@ function lineAndColumn(text: string, index: number | undefined): { line: number 
 }
 
 const CONFIG_KEYS = ["apiUrl", "api_base", "environment", "debug", "featureFlag", "endpoint"];
+
+/** Shannon entropy in bits per character. Higher values indicate random/secret-like strings. */
+export function shannonEntropy(value: string): number {
+  if (value.length === 0) return 0;
+  const counts = new Map<string, number>();
+  for (const ch of value) {
+    counts.set(ch, (counts.get(ch) ?? 0) + 1);
+  }
+  let entropy = 0;
+  for (const count of counts.values()) {
+    const p = count / value.length;
+    entropy -= p * Math.log2(p);
+  }
+  return Math.round(entropy * 100) / 100;
+}
+
+function secretConfidence(secretName: string, rawMatch: string): { score: number; downgraded: boolean } {
+  const highSpecificity = /AWS access key|Google API key|OpenAI API key|Stripe key|GitHub token|Slack token|Private key|Database or broker|Webhook URL/i.test(
+    secretName,
+  );
+  const valPart = rawMatch.includes(":") || rawMatch.includes("=")
+    ? rawMatch.replace(/^[^:=]+[:=]\s*["']?/, "").replace(/["']$/, "")
+    : rawMatch;
+  const entropy = shannonEntropy(valPart);
+  if (highSpecificity) {
+    return { score: Math.min(98, Math.max(82, Math.round(entropy * 20))), downgraded: false };
+  }
+  if (entropy < 3.0) {
+    return { score: Math.max(20, Math.round(entropy * 12)), downgraded: true };
+  }
+  return { score: Math.min(90, Math.max(45, Math.round(entropy * 18))), downgraded: false };
+}
 
 function addUnique(rows: Disclosure[], row: Disclosure): void {
   const exists = rows.some(
@@ -147,9 +181,12 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
           continue;
         }
         const loc = lineAndColumn(body, match.index);
+        const conf = secretConfidence(secret.name, match[0]);
+        const effectiveSeverity: Disclosure["severity"] =
+          conf.downgraded && secret.severity === "high" ? "medium" : secret.severity;
         addUnique(findings, {
           category: "secret-like",
-          severity: secret.severity,
+          severity: effectiveSeverity,
           title: `Possible ${secret.name}`,
           detail: "A string looks like a credential. Verify it before you trust it.",
           evidence: redact(match[0]),
@@ -158,6 +195,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
           sourceUrl: resource.url,
           line: loc.line,
           column: loc.column,
+          confidenceScore: conf.score,
         });
       }
     }
@@ -511,5 +549,34 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
     }
   }
 
-  return findings;
+  // Cross-file deduplication: if the same finding appears in both a compiled
+  // bundle and its unpacked `.map#...` source, keep the source-map location.
+  const deduped: Disclosure[] = [];
+  const byKey = new Map<string, number>();
+  for (const item of findings) {
+    const sig = `${item.category}|${item.title}|${item.reveal ?? item.evidence}`;
+    const existingIdx = byKey.get(sig);
+    if (existingIdx === undefined) {
+      byKey.set(sig, deduped.length);
+      deduped.push(item);
+      continue;
+    }
+    const existing = deduped[existingIdx];
+    const existingIsMap = Boolean(existing.sourceUrl && existing.sourceUrl.includes(".map#"));
+    const currentIsMap = Boolean(item.sourceUrl && item.sourceUrl.includes(".map#"));
+    if (!existingIsMap && currentIsMap) {
+      deduped[existingIdx] = {
+        ...item,
+        detail: item.detail.includes("(also seen in compiled bundle)")
+          ? item.detail
+          : `${item.detail} (also seen in compiled bundle)`,
+      };
+    } else if (existingIsMap && !currentIsMap) {
+      if (!existing.detail.includes("(also seen in compiled bundle)")) {
+        deduped[existingIdx] = { ...existing, detail: `${existing.detail} (also seen in compiled bundle)` };
+      }
+    }
+  }
+
+  return deduped;
 }

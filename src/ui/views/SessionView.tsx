@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 
 import { analyseVulnerabilityIndicators, type VulnerabilityIndicator } from "../../core/analysis/vulnIndicators.ts";
+import { prettyPrintJs } from "../../core/analysis/prettyJs.ts";
 import type { WhiteboxCorrelationResult } from "../../core/analysis/whiteboxCorrelate.ts";
+import { buildFrameworkChecklists } from "../../core/exposure/checklists.ts";
 import { analyseExposure } from "../../core/exposure/detect.ts";
 import { analyseCsp, gradeSecurityHeaders } from "../../core/exposure/posture.ts";
 import {
@@ -12,7 +14,8 @@ import {
 } from "../../core/exposure/rules.ts";
 import type { CrawlResult, DiscoveredFinding } from "../../core/discovery/crawler.ts";
 import { searchFetchedBodies } from "../../core/discovery/searchBodies.ts";
-import { updateFindingStatus, type FindingStatus } from "../../core/db/artifactRepository.ts";
+import { updateFindingNote, updateFindingStatus, type FindingStatus } from "../../core/db/artifactRepository.ts";
+import { detectTechnologies } from "../../core/technology/detect.ts";
 import { renderSarifReport } from "../../core/report/sarif.ts";
 import { buildUrlList } from "../../core/report/urlList.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
@@ -123,6 +126,7 @@ function ResourcesBody({
   const [sizeFilter, setSizeFilter] = useState<"all" | "small" | "medium" | "large">("all");
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [prettyPreview, setPrettyPreview] = useState(true);
   const [bodySearch, setBodySearch] = useState("");
   const [bodyRegex, setBodyRegex] = useState(false);
   const [showHeaders, setShowHeaders] = useState(false);
@@ -211,12 +215,26 @@ function ResourcesBody({
           <div className="resource-preview-drawer">
             <div className="visual-pane-header">
               <strong className="cell-url">Preview: {previewUrl}</strong>
-              <button type="button" className="button button-secondary" onClick={() => setPreviewUrl(null)}>
-                Close
-              </button>
+              <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+                <label className="structure-filter">
+                  <input
+                    type="checkbox"
+                    checked={prettyPreview}
+                    onChange={(e) => setPrettyPreview(e.target.checked)}
+                  />
+                  Pretty-print JS
+                </label>
+                <button type="button" className="button button-secondary" onClick={() => setPreviewUrl(null)}>
+                  Close
+                </button>
+              </div>
             </div>
             <pre className="code-preview">
-              {previewBody !== null ? previewBody.slice(0, 8000) : "Body not retained in memory for this resource."}
+              {previewBody !== null
+                ? prettyPreview && /\.(?:js|mjs|cjs)(?:[?#]|$)/i.test(previewUrl)
+                  ? prettyPrintJs(previewBody, 16_000)
+                  : previewBody.slice(0, 8000)
+                : "Body not retained in memory for this resource."}
             </pre>
           </div>
         ) : null}
@@ -401,7 +419,10 @@ function FindingsBody({
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [locationFilter, setLocationFilter] = useState<string>("");
   const [statuses, setStatuses] = useState<Record<string, FindingStatus>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [noteSavedKey, setNoteSavedKey] = useState<string | null>(null);
   const [inspectFinding, setInspectFinding] = useState<DiscoveredFinding | null>(null);
+  const [prettyContext, setPrettyContext] = useState(true);
   const [customPattern, setCustomPattern] = useState("");
   const [customRules, setCustomRules] = useState<CustomRegexRule[]>([]);
   const [suppressPattern, setSuppressPattern] = useState("");
@@ -442,6 +463,29 @@ function FindingsBody({
     const hdr = crawl?.responseHeaders?.["content-security-policy"] ?? crawl?.responseHeaders?.["Content-Security-Policy"];
     return analyseCsp(hdr);
   }, [crawl]);
+
+  const checklistItems = useMemo(() => {
+    const techs = detectTechnologies({
+      html: result?.html ?? "",
+      headers: crawl?.responseHeaders,
+      resources: (crawl?.resources ?? result?.resources ?? []).map((r) => ({ url: r.url })),
+    });
+    return buildFrameworkChecklists(techs.map((t) => t.name));
+  }, [crawl, result]);
+
+  const routeHeaderEntries = useMemo(
+    () => Object.entries(crawl?.routeHeaders ?? {}).slice(0, 30),
+    [crawl],
+  );
+
+  const slowestPages = useMemo(
+    () =>
+      [...(crawl?.pages ?? [])]
+        .filter((p) => typeof p.durationMs === "number")
+        .sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0))
+        .slice(0, 8),
+    [crawl],
+  );
 
   const rawFindings: DiscoveredFinding[] =
     crawl !== null && crawl.findings.length > 0
@@ -487,6 +531,21 @@ function FindingsBody({
         console.warn("Could not persist finding triage status.", err);
       }
     }
+  }
+
+  async function handleSaveNote(finding: DiscoveredFinding): Promise<void> {
+    const key = `${finding.title}|${finding.evidence ?? ""}`;
+    const value = notes[key] ?? finding.note ?? "";
+    setNoteSavedKey(key);
+    if (session.dbSessionId) {
+      try {
+        const db = await getDatabase();
+        await updateFindingNote(db, session.dbSessionId, finding.title, finding.evidence, value);
+      } catch (err) {
+        console.warn("Could not persist finding note.", err);
+      }
+    }
+    window.setTimeout(() => setNoteSavedKey((cur) => (cur === key ? null : cur)), 1500);
   }
 
   function handleExportSarif(): void {
@@ -636,14 +695,27 @@ function FindingsBody({
               Source: {inspectFinding.sourceUrl ?? "Unknown"}
               {inspectFinding.line ? ` (line ${inspectFinding.line}${inspectFinding.column ? `, col ${inspectFinding.column}` : ""})` : ""}
             </strong>
-            <button type="button" className="button button-secondary" onClick={() => setInspectFinding(null)}>
-              Close
-            </button>
+            <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+              <label className="structure-filter">
+                <input
+                  type="checkbox"
+                  checked={prettyContext}
+                  onChange={(e) => setPrettyContext(e.target.checked)}
+                />
+                Pretty-print JS
+              </label>
+              <button type="button" className="button button-secondary" onClick={() => setInspectFinding(null)}>
+                Close
+              </button>
+            </div>
           </div>
           <pre className="code-preview">
             {(() => {
               const body = inspectFinding.sourceUrl ? crawl?.bodies?.[inspectFinding.sourceUrl] : undefined;
               if (!body) return "File body not retained in memory for this resource.";
+              if (prettyContext && inspectFinding.sourceUrl && /\.(?:js|mjs|cjs)(?:[?#]|$)/i.test(inspectFinding.sourceUrl)) {
+                return prettyPrintJs(body, 16_000).slice(0, 6000);
+              }
               if (!inspectFinding.line) return body.slice(0, 4000);
               const lines = body.split("\n");
               const start = Math.max(0, inspectFinding.line - 4);
@@ -657,6 +729,79 @@ function FindingsBody({
         </div>
       ) : null}
 
+      {routeHeaderEntries.length > 0 ? (
+        <details className="advanced-section">
+          <summary>Per-Route Security Header Matrix ({routeHeaderEntries.length} routes)</summary>
+          <div className="header-matrix-wrap">
+            <table className="header-matrix-table">
+              <thead>
+                <tr>
+                  <th>Route</th>
+                  <th>CSP</th>
+                  <th>HSTS</th>
+                  <th>X-Frame-Options</th>
+                  <th>X-Content-Type</th>
+                  <th>Referrer-Policy</th>
+                </tr>
+              </thead>
+              <tbody>
+                {routeHeaderEntries.map(([rPath, hdrs]) => {
+                  const flag = (k: string) => (hdrs[k] ? "✓" : "—");
+                  return (
+                    <tr key={rPath}>
+                      <td><code>{rPath}</code></td>
+                      <td>{flag("content-security-policy")}</td>
+                      <td>{flag("strict-transport-security")}</td>
+                      <td>{flag("x-frame-options")}</td>
+                      <td>{flag("x-content-type-options")}</td>
+                      <td>{flag("referrer-policy")}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ) : null}
+
+      {(crawl?.anomalies?.length ?? 0) > 0 || slowestPages.length > 0 ? (
+        <details className="advanced-section">
+          <summary>
+            Response-Time &amp; Anomaly Outliers ({crawl?.anomalies?.length ?? 0} anomalies)
+          </summary>
+          {crawl?.anomalies && crawl.anomalies.length > 0 ? (
+            <ul className="result-list">
+              {crawl.anomalies.map((a, i) => (
+                <li key={`anom-${i}`}>
+                  <span className="severity-badge severity-medium">{a.kind}</span>{" "}
+                  <strong className="cell-url">{a.url}</strong> — {a.detail}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {slowestPages.length > 0 ? (
+            <p className="panel-note">
+              Slowest pages: {slowestPages.map((p) => `${new URL(p.url).pathname || "/"} (${p.durationMs}ms)`).join(" · ")}
+            </p>
+          ) : null}
+        </details>
+      ) : null}
+
+      {checklistItems.length > 0 ? (
+        <details className="advanced-section">
+          <summary>Framework-Specific Security Checklist ({checklistItems.length} checks)</summary>
+          <ul className="result-list">
+            {checklistItems.map((item) => (
+              <li key={item.id}>
+                <span className={`severity-badge severity-${item.severity}`}>{item.severity}</span>{" "}
+                <span className="kind-badge">{item.framework}</span> <strong>{item.title}</strong>
+                <p className="panel-note">{item.check}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+
       {filtered.length > 0 ? (
         <ul className="result-list">
           {filtered.map((finding, index) => {
@@ -665,7 +810,11 @@ function FindingsBody({
             return (
               <li key={`${finding.category}-${index}`}>
                 <span className={`severity-badge severity-${finding.severity}`}>{finding.severity}</span>{" "}
-                <span className="kind-badge">{finding.category}</span> <strong>{finding.title}</strong>
+                <span className="kind-badge">{finding.category}</span>{" "}
+                {typeof finding.confidenceScore === "number" ? (
+                  <span className="kind-badge">confidence {finding.confidenceScore}%</span>
+                ) : null}{" "}
+                <strong>{finding.title}</strong>
                 <div className="triage-row">
                   <label>
                     Status{" "}
@@ -700,6 +849,23 @@ function FindingsBody({
                   </p>
                 ) : null}
                 <FindingEvidence finding={finding} />
+                <div className="triage-note-row">
+                  <input
+                    type="text"
+                    className="triage-note-input"
+                    aria-label={`Analyst note for ${finding.title}`}
+                    placeholder="Private triage or remediation note (saved locally & included in Markdown reports)…"
+                    value={notes[key] ?? finding.note ?? ""}
+                    onChange={(e) => setNotes((prev) => ({ ...prev, [key]: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => void handleSaveNote(finding)}
+                  >
+                    {noteSavedKey === key ? "Saved" : "Save note"}
+                  </button>
+                </div>
               </li>
             );
           })}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { parseHtml } from "../../core/scan/parseHtml.ts";
 import { associateCss } from "../../core/visual/cssAssociate.ts";
+import { extractCssFromJs } from "../../core/visual/cssInJs.ts";
 import { scoreArc } from "../../core/visual/arc.ts";
 import { buildReconBundle, type ReconMode } from "../../core/visual/bundle.ts";
 import type { Device } from "../../core/visual/reconstruct.ts";
@@ -55,6 +56,8 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
   const [renderStatus, setRenderStatus] = useState<ReconRenderStatus | null>(null);
   const [evidence, setEvidence] = useState<RouteEvidence | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [showVisualDiff, setShowVisualDiff] = useState(false);
 
   const routeUrl = useMemo(
     () => resolveVisualRouteUrl(route, session?.targetUrl),
@@ -71,11 +74,13 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
       return;
     }
 
-    const held = evidenceFromCrawl(crawl, route);
-    if (held !== null) {
-      setEvidence(held);
-      setLoading(false);
-      return;
+    if (refreshTick === 0) {
+      const held = evidenceFromCrawl(crawl, route);
+      if (held !== null) {
+        setEvidence(held);
+        setLoading(false);
+        return;
+      }
     }
 
     let cancelled = false;
@@ -95,7 +100,14 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
     return () => {
       cancelled = true;
     };
-  }, [route, routeUrl, crawl, session]);
+  }, [route, routeUrl, crawl, session, refreshTick]);
+
+  const extractedCssInJs = useMemo(() => {
+    if (!evidence || evidence.error !== null || evidence.css.trim() !== "") return "";
+    return extractCssFromJs(evidence.scripts);
+  }, [evidence]);
+
+  const effectiveCss = evidence ? (evidence.css.trim() !== "" ? evidence.css : extractedCssInJs) : "";
 
   const bundle = useMemo(() => {
     if (route === null || evidence === null || evidence.error !== null) {
@@ -111,14 +123,14 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
         resources: evidence.resources.map((resource) => ({ url: resource.url, kind: resource.kind })),
         observed: evidence.status > 0,
         base: evidence.finalUrl,
-        css: evidence.css,
+        css: effectiveCss,
         scripts: evidence.scripts,
         media: evidence.media,
       },
       mode,
       device,
     );
-  }, [route, evidence, mode, device]);
+  }, [route, evidence, effectiveCss, mode, device]);
 
   // Offline wireframe synthesis for unavailable / unauthenticated routes using
   // JS/CSS bundle evidence from the crawl when direct fetch failed.
@@ -180,12 +192,12 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
     return scoreArc({
       hasHtml: evidence.html.trim() !== "",
       textLines: evidence.links.length,
-      hasCss: evidence.css.trim() !== "",
+      hasCss: effectiveCss.trim() !== "",
       assets: evidence.resources.filter((resource) => resource.kind === "image").length,
       observed: evidence.status > 0,
       routeKnown: true,
     });
-  }, [route, evidence]);
+  }, [route, evidence, effectiveCss]);
 
   // Execute mode is the only mode that may reach the network. Lock it while it shows.
   const executing = mode === "execute" && consent;
@@ -207,17 +219,36 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
   );
 
   const pageComponents = useMemo(() => {
-    const names = [...new Set((crawl?.components ?? []).map((c) => c.name))].slice(0, 40);
-    const css = evidence?.css ?? "";
-    const matched = associateCss(names, css);
+    const linkedResources = new Set(
+      (crawl?.relationships ?? [])
+        .filter((rel) => route !== null && rel.fromRef === route && rel.kind === "route->resource")
+        .map((rel) => rel.toRef),
+    );
+    const allComps = crawl?.components ?? [];
+    const scoped =
+      linkedResources.size > 0
+        ? allComps.filter((c) => c.sourceResourceUrl !== null && linkedResources.has(c.sourceResourceUrl))
+        : allComps;
+    const pool = scoped.length > 0 ? scoped : allComps;
+
+    const isUiLike = (name: string): boolean =>
+      /^[A-Z]/.test(name) || /(?:Component|Header|Footer|Nav|Menu|Modal|Form|Button|Card|Section|Dialog|Layout|Panel|Sidebar|Page)$/i.test(name);
+
+    const uiComponents = pool.filter((c) => c.origin !== "js-identifier" || isUiLike(c.name)).slice(0, 40);
+    const otherIdentifiers = pool.filter((c) => c.origin === "js-identifier" && !isUiLike(c.name)).slice(0, 40);
+
+    const names = [...new Set(pool.map((c) => c.name))].slice(0, 60);
+    const matched = associateCss(names, effectiveCss);
     return {
       forms: parsedForms,
-      components: (crawl?.components ?? []).slice(0, 40),
+      scopedToRoute: scoped.length > 0 && linkedResources.size > 0,
+      uiComponents,
+      otherIdentifiers,
       cssMatches: new Map(matched.map((m) => [m.component, m.selectors])),
       links: evidence?.links ?? [],
       media: evidence?.media ?? [],
     };
-  }, [crawl, evidence, parsedForms]);
+  }, [crawl, route, evidence, effectiveCss, parsedForms]);
 
   const forcedComponentBundle = useMemo(() => {
     if (route === null || evidence === null || evidence.error !== null) return null;
@@ -261,14 +292,14 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
         resources: evidence.resources.map((r) => ({ url: r.url, kind: r.kind })),
         observed: evidence.status > 0,
         base: evidence.finalUrl,
-        css: evidence.css,
+        css: effectiveCss,
         scripts: [],
         media: evidence.media,
       },
       "css",
       device,
     );
-  }, [route, evidence, forceSynthesis, mode, consent, renderStatus, crawl, device, parsedForms]);
+  }, [route, evidence, effectiveCss, forceSynthesis, mode, consent, renderStatus, crawl, device, parsedForms]);
 
   if (session === null) {
     return (
@@ -296,7 +327,21 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
             <a className="cell-url" href={routeUrl} target="_blank" rel="noreferrer">
               {routeUrl}
             </a>{" "}
-            <CopyButton label="Copy URL" value={routeUrl} />
+            <CopyButton label="Copy URL" value={routeUrl} />{" "}
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={loading}
+              onClick={() => setRefreshTick((t) => t + 1)}
+            >
+              {loading ? "Refreshing…" : "Refresh & Re-check"}
+            </button>
+          </>
+        ) : null}
+        {extractedCssInJs !== "" ? (
+          <>
+            {" "}
+            <span className="kind-badge">CSS-in-JS extracted</span>
           </>
         ) : null}
       </p>
@@ -419,6 +464,51 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
                     >
                       {showDomDiff ? "Hide static vs. Playwright DOM diff" : "Show static vs. Playwright DOM diff"}
                     </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      aria-pressed={showVisualDiff}
+                      onClick={() => setShowVisualDiff((v) => !v)}
+                    >
+                      {showVisualDiff ? "Hide visual regression diff" : "Static vs. rendered visual diff"}
+                    </button>
+                  </div>
+                ) : null}
+
+                {showVisualDiff && staticHtml !== null && evidence !== null ? (
+                  <div className="visual-compare">
+                    <div className="visual-pane">
+                      <strong>Static HTML reconstruction</strong>
+                      <ReconstructionPreview
+                        document={buildReconBundle(
+                          route,
+                          {
+                            title: `${evidence.title ?? route} (Static)`,
+                            html: staticHtml,
+                            links: [],
+                            forms: 0,
+                            resources: evidence.resources.map((r) => ({ url: r.url, kind: r.kind })),
+                            observed: true,
+                            base: evidence.finalUrl,
+                            css: effectiveCss,
+                            scripts: [],
+                            media: [],
+                          },
+                          "css",
+                          device,
+                        ).document}
+                        mode="css"
+                        title={`Static reconstruction of ${route}`}
+                      />
+                    </div>
+                    <div className="visual-pane">
+                      <strong>Rendered / active reconstruction</strong>
+                      <ReconstructionPreview
+                        document={activeBundle.document}
+                        mode={forcedComponentBundle ? "css" : mode === "execute" && !consent ? "css" : activeBundle.mode}
+                        title={`Active reconstruction of ${route}`}
+                      />
+                    </div>
                   </div>
                 ) : null}
 
@@ -575,12 +665,15 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
               </div>
 
               <div className="page-component-card">
-                <h3>UI &amp; JS Components ({pageComponents.components.length})</h3>
-                {pageComponents.components.length === 0 ? (
-                  <p className="panel-note">No components recorded in crawl.</p>
+                <h3>
+                  UI &amp; Functions ({pageComponents.uiComponents.length})
+                  {pageComponents.scopedToRoute ? <span className="kind-badge"> route-scoped</span> : null}
+                </h3>
+                {pageComponents.uiComponents.length === 0 ? (
+                  <p className="panel-note">No UI components matched for this route.</p>
                 ) : (
                   <ul className="result-list">
-                    {pageComponents.components.map((comp, i) => {
+                    {pageComponents.uiComponents.map((comp, i) => {
                       const selectors = pageComponents.cssMatches.get(comp.name) ?? [];
                       return (
                         <li key={`${comp.name}-${i}`}>
@@ -595,6 +688,19 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
                     })}
                   </ul>
                 )}
+                {pageComponents.otherIdentifiers.length > 0 ? (
+                  <details className="advanced-section" style={{ marginTop: "0.6rem" }}>
+                    <summary>Other JS identifiers ({pageComponents.otherIdentifiers.length})</summary>
+                    <ul className="result-list">
+                      {pageComponents.otherIdentifiers.map((comp, i) => (
+                        <li key={`other-${comp.name}-${i}`}>
+                          <code>{comp.name}</code>{" "}
+                          <span className="kind-badge">{comp.origin}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
               </div>
 
               <div className="page-component-card">

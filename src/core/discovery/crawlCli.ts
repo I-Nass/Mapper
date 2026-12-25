@@ -31,6 +31,8 @@ let input: {
   excludePaths?: string[];
   loginFlow?: import("../net/playwrightAdapter.ts").LoginFlowProfile;
   initialQueue?: Array<{ url: string; depth: number; parentPath: string | null }>;
+  maxJsBytes?: number;
+  seedUrls?: string[];
   headers?: Record<string, string>;
   cookies?: Array<{ name: string; value: string }>;
 };
@@ -67,6 +69,8 @@ try {
     excludePaths: input.excludePaths,
     loginFlow: input.loginFlow,
     initialQueue: input.initialQueue,
+    maxJsBytes: input.maxJsBytes,
+    seedUrls: input.seedUrls,
     headers: input.headers,
     cookies: input.cookies,
     signal: controller.signal,

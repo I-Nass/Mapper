@@ -46,6 +46,7 @@ export interface StoredFinding {
   source_url?: string | null;
   line?: number | null;
   column_num?: number | null;
+  note?: string | null;
 }
 
 export interface SessionArtifacts {
@@ -109,8 +110,8 @@ export async function saveArtifacts(
 
   for (const finding of result.findings) {
     await db.query(
-      `insert into finding (session_id, category, severity, title, detail, evidence, redacted, reveal, source_url, line, column_num)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      `insert into finding (session_id, category, severity, title, detail, evidence, redacted, reveal, source_url, line, column_num, note)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         sessionId,
         finding.category,
@@ -123,6 +124,7 @@ export async function saveArtifacts(
         finding.sourceUrl ?? null,
         finding.line ?? null,
         finding.column ?? null,
+        finding.note ?? null,
       ],
     );
   }
@@ -153,7 +155,7 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
     [sessionId],
   );
   const findings = await db.query<StoredFinding>(
-    `select finding_id, category, severity, title, detail, evidence, redacted, reveal, status, source_url, line, column_num
+    `select finding_id, category, severity, title, detail, evidence, redacted, reveal, status, source_url, line, column_num, note
        from finding where session_id = $1
        order by case severity when 'high' then 4 when 'medium' then 3 when 'low' then 2 else 1 end desc, title asc`,
     [sessionId],
@@ -185,4 +187,93 @@ export async function updateFindingStatus(
       [status, sessionId, title, evidence],
     );
   }
+}
+
+export async function updateFindingNote(
+  db: Database,
+  sessionId: string,
+  title: string,
+  evidence: string | null,
+  note: string,
+): Promise<void> {
+  if (evidence === null) {
+    await db.query(
+      `update finding set note = $1 where session_id = $2 and title = $3 and evidence is null`,
+      [note, sessionId, title],
+    );
+  } else {
+    await db.query(
+      `update finding set note = $1 where session_id = $2 and title = $3 and evidence = $4`,
+      [note, sessionId, title, evidence],
+    );
+  }
+}
+
+export interface FrontierEntry {
+  url: string;
+  depth: number;
+  parentPath: string | null;
+}
+
+export async function saveCrawlFrontier(
+  db: Database,
+  sessionId: string,
+  targetUrl: string,
+  queue: readonly FrontierEntry[],
+): Promise<void> {
+  await db.query(
+    `insert into crawl_frontier (session_id, target_url, queue_json, updated_at)
+     values ($1, $2, $3::jsonb, now())
+     on conflict (session_id) do update
+       set target_url = excluded.target_url,
+           queue_json = excluded.queue_json,
+           updated_at = now()`,
+    [sessionId, targetUrl, JSON.stringify(queue)],
+  );
+}
+
+export async function loadCrawlFrontier(
+  db: Database,
+  sessionId: string,
+): Promise<{ targetUrl: string; queue: FrontierEntry[] } | null> {
+  const res = await db.query<{ target_url: string; queue_json: FrontierEntry[] }>(
+    `select target_url, queue_json from crawl_frontier where session_id = $1`,
+    [sessionId],
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  return { targetUrl: row.target_url, queue: Array.isArray(row.queue_json) ? row.queue_json : [] };
+}
+
+export interface ScanProfileRow {
+  profile_id: string;
+  name: string;
+  config_json: Record<string, unknown>;
+  created_at: string | Date;
+}
+
+export async function saveScanProfile(
+  db: Database,
+  name: string,
+  config: Record<string, unknown>,
+): Promise<ScanProfileRow> {
+  const res = await db.query<ScanProfileRow>(
+    `insert into scan_profile (name, config_json)
+     values ($1, $2::jsonb)
+     on conflict (name) do update set config_json = excluded.config_json
+     returning profile_id, name, config_json, created_at`,
+    [name.trim(), JSON.stringify(config)],
+  );
+  return res.rows[0];
+}
+
+export async function listScanProfiles(db: Database): Promise<ScanProfileRow[]> {
+  const res = await db.query<ScanProfileRow>(
+    `select profile_id, name, config_json, created_at from scan_profile order by name asc`,
+  );
+  return res.rows;
+}
+
+export async function deleteScanProfile(db: Database, name: string): Promise<void> {
+  await db.query(`delete from scan_profile where name = $1`, [name.trim()]);
 }
