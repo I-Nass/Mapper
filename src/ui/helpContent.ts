@@ -20,7 +20,7 @@ export interface HelpSection {
 }
 
 export const HELP_INTRO =
-  "Mapper reads a web target and records what it finds. This page explains the local and private scope switch.";
+  "Mapper reads an authorized web target and records routes, resources, endpoints, findings, and evidence. This guide explains scope, scan setup, evidence confidence, limits, saved sessions, and exports.";
 
 export const HELP_SECTIONS: readonly HelpSection[] = [
   {
@@ -84,6 +84,13 @@ export interface GlossaryItem {
 
 export const OPERATOR_GUIDE_SECTIONS: readonly HelpSection[] = [
   {
+    title: "Evidence and confidence",
+    paragraphs: [
+      "Observed means Mapper directly received or captured the item. Inferred means a static pattern or relationship suggests it may exist. Reconstructed means Mapper assembled a preview from captured evidence. Unavailable means the required evidence could not be collected.",
+      "An inferred route, endpoint, role path, or call edge is a discovery lead. It does not prove that the path exists, that a role can access it, or that a vulnerability is exploitable.",
+    ],
+  },
+  {
     title: "How to run effective scans",
     paragraphs: [
       "Choose a discovery mode on the New scan tab based on how the target is built:",
@@ -103,11 +110,34 @@ export const OPERATOR_GUIDE_SECTIONS: readonly HelpSection[] = [
     ],
     steps: [
       "Overview: Session summary, ARC score gauge, TLS/WAF status, and Targeted refetch by role/keyword (e.g. admin, user, auth).",
-      "Structure & Code Flow: Visual route tree/graph/3D map, External origins, and Code Flow (traces JS function calls and shared variable writer → reader lineage).",
-      "Visual: Safe HTML/CSS reconstruction with Refresh & Re-check, automatic CSS-in-JS extraction, route-scoped components, and Playwright screenshot comparison.",
+      "Structure & Code Flow: Route tree/graph/3D, external origins, an evidence architecture map, role-focused child scans, and a static inferred JS call map. Select a caller/callee, adjust map depth/direction, open fetched source context, copy a source reference, or export the focused graph as JSON or Mermaid. Analysis is capped at 200 extracted functions and the visible card list at 60.",
+      "Visual: Sanitized reconstruction with captured, reconstructed, and missing evidence shown separately. Refresh & Re-check fetches the selected route; a Playwright screenshot is shown only when available.",
       "Resources: Every fetched HTML, CSS, JS, and unpacked source-map file (e.g. src/App.js, src/firebaseConfig.js) with highlighted preview and direct Code Flow links.",
       "Endpoints: Discovered REST, GraphQL, WebSocket, and form endpoints plus unpacked source-map folder trees, exportable to OpenAPI, Postman, Bruno, and Burp/ZAP.",
-      "Findings: Passive exposure findings, Vulnerability & Susceptibility Indicators, Per-Route Header Matrix, Framework Security Checklists, and Local White-Box Correlator—each with highlighted Inspect context and Trace in Code Flow.",
+      "Findings: Passive exposure findings, Vulnerability & Susceptibility Indicators, Per-Route Header Matrix, Framework Security Checklists, Local White-Box Correlator, and a local decoder for Base64, Base64URL, hex, URL percent encoding, common HTML entities, and JWT header/payload. Decoding does not verify JWT signatures.",
+      "Capture coverage: Overview and reports show attempted, fetched, failed, skipped, and capped counts where known. A zero skipped count does not mean every candidate URL was fetched.",
+      "Saved views: Structure selections and filters, Visual settings, and report customization are saved locally for repeat use. Browser storage may be unavailable or cleared by the operator.",
+      "Role sub-scans: Structure can start a separate child session from Admin, User, Manager, or a saved custom profile. Keywords and seed paths are hints; this does not prove a role exists or bypass authentication.",
+      "Reports: Engineering, Audit, and Executive profiles set editable Markdown report defaults. HTML, PDF, JSON, CSV, Markdown, and SARIF exports remain available.",
+    ],
+  },
+  {
+    title: "Troubleshooting empty or partial results",
+    paragraphs: [
+      "A completed view with no matches means no matching evidence was available to that view. It does not establish that the target has no such routes, resources, or technologies.",
+      "A cancelled crawl or a reached page limit produces partial coverage. Review the Coverage panel and queued/capped counts before treating the map as complete.",
+      "Code Flow needs retained JavaScript bodies. Reopened sessions may not retain those bodies, and the static tracer is limited to 200 analyzed functions. Source context is available only when matching source text was fetched or recovered from a source map.",
+      "Visual previews are reconstructions. Screenshot evidence requires a successful supported Playwright capture. Missing CSS, scripts, protected routes, and client-only states can make the preview incomplete.",
+      "If a saved session opens without artifacts, check the database recovery warning and the session's stored-artifact status. A new scan can restore data that was never persisted.",
+    ],
+  },
+  {
+    title: "Session storage and report exports",
+    paragraphs: [
+      "Scan profiles and role profiles contain settings and paths, not authorization headers, cookies, or passwords. Authentication inputs are held in memory for the run.",
+      "Saved views and role profiles use local browser storage. Scan artifacts and finding triage use the local embedded database. A session bundle is encrypted and must be imported with its passphrase.",
+      "Reports reflect the artifacts stored for the selected session. Screenshots, full resource bodies, and every live reconstruction state are not currently guaranteed to be present in stored reports.",
+      "OpenAPI, Postman, Bruno, and Burp/ZAP exports describe discovered endpoints. Mapper does not run an active vulnerability scan.",
     ],
   },
 ];
@@ -122,6 +152,8 @@ export const GLOSSARY_ITEMS: readonly GlossaryItem[] = [
   { term: "Confidence Score", meaning: "0–100% heuristic score weighted by pattern specificity and Shannon entropy to reduce false positives." },
   { term: "CWE", meaning: "Common Weakness Enumeration identifier categorizing a passive vulnerability indicator (e.g. CWE-639 IDOR, CWE-79 XSS)." },
   { term: "Code Flow", meaning: "Static call-graph and shared-variable tracer showing which JS functions call each other and read/write shared state." },
+  { term: "Capture coverage", meaning: "Counts of page URLs attempted, fetched, failed, skipped, or left queued by a cap; it describes capture completeness, not target completeness." },
+  { term: "Role sub-scan", meaning: "A separately stored child scan seeded by a role profile's keywords and paths. It does not confirm authorization or role access." },
 ];
 
 export const PLATFORM_HELP_SECTIONS: readonly HelpSection[] = [

@@ -18,7 +18,9 @@ It does not scan ports, run active attacks, grade TLS, or write to the target.
 - **Resource & endpoint inventory** — HTML, CSS, JavaScript, images, fonts, manifests, and source maps with MIME/size/SHA-256 filters and an inline body inspector, plus an Endpoints view for API, GraphQL, form, and WebSocket targets with OpenAPI 3.0.3 and Burp/ZAP exports.
 - **Visual reconstruction** — a sanitised, script-free preview for desktop, tablet, mobile, and custom viewports, offline wireframe synthesis for unavailable routes, static vs. Playwright DOM diffing, side-by-side Playwright screenshots, and ARC confidence scores.
 - **Technology & design system** — evidence-backed signatures for React, Next.js, Vue, Angular, Svelte, Astro, Nuxt, Remix, Vite, Webpack, Tailwind CSS, and common auth providers, plus CSS color, typography, spacing, and responsive breakpoint extraction.
+- **Code Flow** — a static, heuristic JS caller/callee map with function source context, copyable source references, and focused JSON/Mermaid exports. Analysis is capped at 200 extracted functions; up to 60 cards are shown at once.
 - **Exposure findings & triage** — 20+ passive detectors covering source maps (including unpacked `sourcesContent` scanning), public config files (`/config.json`, `/env.js`, `/runtime-config.js`, `/version.json`, `/.well-known/security.txt`), secret-like tokens (AWS, Google, OpenAI, Stripe, GitHub, Slack, JWTs, private keys, connection strings, webhooks — redacted by default), staging/internal URLs, debug flags, stack traces, SRI gaps, HTML/CSS comments, cookie attributes, and security-header posture checks, with exact `sourceUrl`/line/column locations, persistent triage status (`open`, `verified`, `false-positive`), and SARIF v2.1.0 export.
+- **Local encoding decoder** — inspect Base64, Base64URL, hex, URL percent encoding, common HTML entities, and JWT header/payload text. JWT signatures are not verified.
 - **Reports and history** — PDF, HTML, JSON, CSV, Markdown (with customizable templates), SARIF, and URL-list exports, plus stored sessions, search/date filters, and multi-session snapshot comparisons.
 
 ## Discovery modes
@@ -103,6 +105,7 @@ src/core/            Framework-free TypeScript. No React.
   discovery/         Crawler, crawl modes, URL canonicalisation, parsers.
   scan/              Page scan and HTML parsing.
   structure/         Route hierarchy, component grouping, 2D and 3D layout.
+  evidence/          Shared evidence records and architecture-map relationships.
   visual/            Reconstruction model, ARC scoring, resource bundling.
   technology/        Framework signatures and detection.
   exposure/          Exposure detection and evidence redaction.
@@ -120,6 +123,12 @@ request limit apply to every page and every resource. The browser build has no
 guard process, so it repeats the crawl with a plain request and a scope check on
 every URL — best effort, because a browser cannot read a response the site does
 not allow.
+
+Coverage counts describe URLs the crawler attempted and fetched. They do not
+prove that every application route was discoverable. Role-focused sub-scans use
+profile keywords and path seeds as hints and are saved as separate child
+sessions. The Visual tab labels captured evidence separately from reconstructed
+content; a reconstruction is not a pixel-identical live page.
 
 ## Documentation
 
@@ -144,10 +153,12 @@ further, in-depth action. Mapper itself runs no active scan.
 
 ## Status
 
-Version 0.3.0. The interface ships the Overview, New scan, Structure, Visual,
+Version 0.5.1 with unreleased working-tree improvements. The interface ships the Overview, New scan, Structure, Visual,
 Resources, Endpoints, Technology, Design, Findings, Scan History, Reports and Help
 views, with an embedded PGlite database for stored sessions, finding triage,
-snapshots and comparisons. Playwright is optional: without it, Mapper reports
+snapshots and comparisons. Structure supports linked role-focused child scans,
+an evidence architecture map, and saved view settings. Capture coverage and
+visual evidence separation clarify partial and reconstructed results. Playwright is optional: without it, Mapper reports
 that it is not installed and the deep mode skips its browser render. See
-[MAPPER_SPECIFICATION.md](MAPPER_SPECIFICATION.md) for the phase plan and
+[MAPPER_SPECIFICATION.md](MAPPER_SPECIFICATION.md) for current behavior and the historical phase plan and
 [docs/release-notes.md](docs/release-notes.md) for what shipped.

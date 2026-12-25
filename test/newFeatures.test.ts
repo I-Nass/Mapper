@@ -618,6 +618,14 @@ test("traceCodeFlow captures calls, behaviors, and shared variable writer->reade
   assert.ok(shared.readers.includes("renderHeader"));
 });
 
+test("traceCodeFlow marks the 200-function safety cap instead of reporting it as a complete total", () => {
+  const source = Array.from({ length: 240 }, (_, index) => `function function${index}(){ return value${index}; }`).join("\n");
+  const graph = traceCodeFlow({ "https://example.test/app.js": source });
+  assert.equal(graph.functions.length, 200);
+  assert.equal(graph.totalFunctions, 200);
+  assert.equal(graph.truncated, true);
+});
+
 test("extractCssFromJs and analyseDeadRoutesAndCss work", () => {
   const css = extractCssFromJs([
     "const sharedHeaderStyles = `header { display: flex; background: #fff; } .unused-hero { color: red; }`;",

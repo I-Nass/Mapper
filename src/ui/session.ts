@@ -1,11 +1,12 @@
 /**
  * Session view model (Section 25.5 and 25.6, Phase 4).
  *
- * The interface keeps a small copy of the scope values, so the chip and the
- * Scan History view show the same text. The database copy arrives in Phase 5.
+ * The interface keeps the session identity and scope values used by tabs,
+ * history, reports, and local session restoration. Crawl artifacts are stored separately.
  */
 
 import type { ScopeRecord } from "../core/scope/index.ts";
+import type { CaptureCoverage } from "../core/discovery/crawler.ts";
 
 export interface SessionView {
   sessionId: string;
@@ -19,6 +20,11 @@ export interface SessionView {
   dbSessionId?: string | null;
   /** Time the operator turned the switch on. Absent in old stored sessions. */
   localScopeEnabledAt?: string | null;
+  parentSessionId?: string | null;
+  roleProfileName?: string | null;
+  roleKeywords?: string[];
+  captureCoverage?: CaptureCoverage;
+  authenticated?: boolean;
 }
 
 export interface HistoryRow {

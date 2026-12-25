@@ -169,7 +169,7 @@ export function SourceContextDrawer({
               Trace in Code Flow →
             </button>
           ) : null}
-          <CopyButton label="Copy URL" value={sourceUrl} />
+          <CopyButton label={isSourceMapEntry ? "Copy source reference" : "Copy URL"} value={sourceUrl} />
           <button type="button" className="button button-secondary" onClick={onClose}>
             Close
           </button>

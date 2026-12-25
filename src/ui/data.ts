@@ -61,7 +61,13 @@ export async function persistScan(
 
     const dbSession = await startSession(db, target.target_id, {
       sessionType: authenticated ? "authenticated" : "unauthenticated",
-      configuration: { source: "ui" },
+      configuration: {
+        source: "ui",
+        captureCoverage: crawl?.coverage ?? null,
+        roleProfileName: session.roleProfileName ?? null,
+        roleKeywords: session.roleKeywords ?? [],
+        parentSessionId: session.parentSessionId ?? null,
+      },
     });
 
     const decisions = [
@@ -221,6 +227,10 @@ export async function loadPersistedScan(entry: SessionView): Promise<CrawlResult
           };
 
     return {
+      coverage: (() => {
+        const config = session.scan_configuration as { captureCoverage?: CrawlResult["coverage"] } | null;
+        return config?.captureCoverage;
+      })(),
       pages,
       routes,
       resources,

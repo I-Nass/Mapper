@@ -37,10 +37,13 @@ export function renderMarkdownReport(input: ReportInput, template: ReportTemplat
 
   lines.push(`- **Target:** ${input.target.url}`);
   lines.push(`- **Started:** ${input.session.startedAt}`);
+  if (input.session.roleProfileName) lines.push(`- **Role sub-scan:** ${input.session.roleProfileName} (parent ${input.session.parentSessionId ?? "not recorded"})`);
+  if (input.coverage) lines.push(`- **Capture coverage:** ${input.coverage.fetched} fetched / ${input.coverage.attempted} attempted; ${input.coverage.failed} failed or blocked; ${input.coverage.capped} capped; cancelled: ${input.coverage.cancelled ? "yes" : "no"}`);
   if (template.assessor?.trim()) {
     lines.push(`- **Assessor:** ${template.assessor.trim()}`);
   }
   lines.push("");
+  if (input.coverage?.reasons.length) lines.push("## Capture limitations", "", ...input.coverage.reasons.map((reason) => `- ${reason}`), "");
 
   if (template.executiveSummary?.trim()) {
     lines.push("## Executive Summary", "", template.executiveSummary.trim(), "");

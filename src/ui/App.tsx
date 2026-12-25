@@ -22,6 +22,7 @@ import { Technology } from "./views/Technology.tsx";
 import { Design } from "./views/Design.tsx";
 import { Visual } from "./views/Visual.tsx";
 import { loadSessions, saveSessions, type SessionView } from "./session.ts";
+import type { RoleScanProfile } from "./roleProfiles.ts";
 
 function storageOrNull(): Storage | null {
   try {
@@ -132,6 +133,30 @@ export function App() {
     );
   }
 
+  function handleRoleSubscan(profile: RoleScanProfile, reuseAuthentication: boolean) {
+    if (!session) return;
+    const terms = profile.keywords.map((word) => word.toLowerCase()).filter(Boolean);
+    const discovered = [
+      ...(crawlResult?.routes.map((route) => route.path) ?? []),
+      ...(crawlResult?.endpoints?.map((endpoint) => endpoint.url) ?? []),
+    ].filter((value) => terms.some((term) => value.toLowerCase().includes(term)));
+    const seeds = [...new Set([...profile.seedPaths, ...discovered])].slice(0, 40);
+    const last = lastStartRef.current;
+    handleStart({
+      ...session,
+      sessionId: `role-${Date.now()}`,
+      startedAt: new Date().toISOString(),
+      parentSessionId: session.sessionId,
+      roleProfileName: profile.name,
+      roleKeywords: profile.keywords,
+    }, reuseAuthentication && last?.next.sessionId === session.sessionId ? last.auth : undefined, {
+      ...(last?.crawl ?? { mode: "js" }),
+      seedUrls: seeds,
+      includePaths: profile.includePaths.length > 0 ? profile.includePaths : last?.crawl?.includePaths,
+      excludePaths: [...new Set([...(last?.crawl?.excludePaths ?? []), ...profile.excludePaths])],
+    });
+  }
+
   function handleDeleteSession(sessionId: string) {
     setSessions((current) => {
       const updated = current.filter((entry) => entry.sessionId !== sessionId);
@@ -151,6 +176,7 @@ export function App() {
   }
 
   function handleStart(next: SessionView, auth?: ScanAuth, crawl?: CrawlChoice) {
+    next = { ...next, authenticated: auth !== undefined };
     lastStartRef.current = { next, auth, crawl };
     crawlAbortRef.current?.abort();
     const controller = new AbortController();
@@ -196,6 +222,13 @@ export function App() {
       ]);
       setScanResult(scan);
       setCrawlResult(crawled);
+      const withCoverage = { ...next, captureCoverage: crawled.coverage };
+      setSession((current) => current?.sessionId === next.sessionId ? withCoverage : current);
+      setSessions((current) => {
+        const updated = current.map((entry) => entry.sessionId === next.sessionId ? withCoverage : entry);
+        saveSessions(storage, updated);
+        return updated;
+      });
       setScanning(false);
       setCrawlProgress(null);
       const api = (
@@ -234,6 +267,15 @@ export function App() {
     void (async () => {
       const stored = await loadPersistedScan(entry);
       setCrawlResult(stored);
+      if (stored?.coverage) {
+        const restored = { ...entry, captureCoverage: stored.coverage };
+        setSession(restored);
+        setSessions((current) => {
+          const updated = current.map((item) => item.sessionId === restored.sessionId ? restored : item);
+          saveSessions(storage, updated);
+          return updated;
+        });
+      }
       setScanning(false);
     })();
   }
@@ -291,6 +333,7 @@ export function App() {
             scanning={scanning}
             onSelect={handleSelectRoute}
             codeFlowRequest={codeFlowRequest}
+            onRoleSubscan={handleRoleSubscan}
           />
         ) : null}
         {tab === "visual" ? (

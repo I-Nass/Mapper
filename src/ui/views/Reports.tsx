@@ -16,6 +16,7 @@ import { loadSessionArtifacts, type SessionArtifacts } from "../../core/db/artif
 import { compareSessionSnapshots, type SnapshotDiff } from "../../core/db/history.ts";
 import { reportFileName, reportInputFromDatabase, reportInputFromSession } from "../reportAdapter.ts";
 import { formatTime, type SessionView } from "../session.ts";
+import { readSavedView, writeSavedView } from "../savedViews.ts";
 
 interface ReportsProps {
   sessions: readonly SessionView[];
@@ -30,21 +31,23 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
     [sessions],
   );
 
-  const [selectedId, setSelectedId] = useState<string | null>(current?.sessionId ?? newestFirst[0]?.sessionId ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => readSavedView("report:settings", { sessionId: current?.sessionId ?? newestFirst[0]?.sessionId ?? null }).sessionId);
   const selected = newestFirst.find((entry) => entry.sessionId === selectedId) ?? newestFirst[0] ?? null;
 
   const [beforeId, setBeforeId] = useState<string | null>(initialBeforeId ?? newestFirst[1]?.sessionId ?? null);
   const [afterId, setAfterId] = useState<string | null>(initialAfterId ?? newestFirst[0]?.sessionId ?? null);
-  const [engagementTitle, setEngagementTitle] = useState("");
-  const [organization, setOrganization] = useState("");
-  const [logoUrl, setLogoUrl] = useState("");
-  const [redactionProfile, setRedactionProfile] = useState<"strict" | "partial">("partial");
-  const [assessor, setAssessor] = useState("");
-  const [executiveSummary, setExecutiveSummary] = useState("");
-  const [includeScope, setIncludeScope] = useState(true);
-  const [includeDecisions, setIncludeDecisions] = useState(true);
-  const [includeArtifacts, setIncludeArtifacts] = useState(true);
-  const [includeFindings, setIncludeFindings] = useState(true);
+  const initialReportView = readSavedView("report:settings", { engagementTitle: "", organization: "", logoUrl: "", redactionProfile: "partial" as const, assessor: "", executiveSummary: "", includeScope: true, includeDecisions: true, includeArtifacts: true, includeFindings: true });
+  const [engagementTitle, setEngagementTitle] = useState(initialReportView.engagementTitle);
+  const [organization, setOrganization] = useState(initialReportView.organization);
+  const [logoUrl, setLogoUrl] = useState(initialReportView.logoUrl);
+  const [redactionProfile, setRedactionProfile] = useState<"strict" | "partial">(initialReportView.redactionProfile);
+  const [assessor, setAssessor] = useState(initialReportView.assessor);
+  const [executiveSummary, setExecutiveSummary] = useState(initialReportView.executiveSummary);
+  const [includeScope, setIncludeScope] = useState(initialReportView.includeScope);
+  const [includeDecisions, setIncludeDecisions] = useState(initialReportView.includeDecisions);
+  const [includeArtifacts, setIncludeArtifacts] = useState(initialReportView.includeArtifacts);
+  const [includeFindings, setIncludeFindings] = useState(initialReportView.includeFindings);
+  const [activeProfile, setActiveProfile] = useState("Custom");
   const [stored, setStored] = useState<{
     decisions: ScopeDecisionRow[];
     artifacts: SessionArtifacts;
@@ -87,6 +90,15 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
         ? reportInputFromSession(selected)
         : reportInputFromDatabase(selected, stored);
   const html = input === null ? "" : renderHtmlReport(input);
+
+  useEffect(() => writeSavedView("report:settings", { sessionId: selectedId, engagementTitle, organization, logoUrl, redactionProfile, assessor, executiveSummary, includeScope, includeDecisions, includeArtifacts, includeFindings }), [selectedId, engagementTitle, organization, logoUrl, redactionProfile, assessor, executiveSummary, includeScope, includeDecisions, includeArtifacts, includeFindings]);
+
+  function applyReportProfile(name: string): void {
+    setActiveProfile(name);
+    if (name === "Engineering") { setRedactionProfile("partial"); setIncludeScope(true); setIncludeDecisions(true); setIncludeArtifacts(true); setIncludeFindings(true); setExecutiveSummary("Technical reconnaissance results, evidence, and findings for engineering review."); }
+    else if (name === "Audit") { setRedactionProfile("strict"); setIncludeScope(true); setIncludeDecisions(true); setIncludeArtifacts(true); setIncludeFindings(true); setExecutiveSummary("Evidence-led assessment record. Review limitations and coverage before drawing conclusions."); }
+    else if (name === "Executive") { setRedactionProfile("strict"); setIncludeScope(true); setIncludeDecisions(false); setIncludeArtifacts(false); setIncludeFindings(true); setExecutiveSummary("High-level summary of the observed application surface and notable findings."); }
+  }
 
   const before = newestFirst.find((entry) => entry.sessionId === beforeId) ?? null;
   const after = newestFirst.find((entry) => entry.sessionId === afterId) ?? null;
@@ -198,6 +210,7 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
             <option key={entry.sessionId} value={entry.sessionId}>
               {formatTime(entry.startedAt)} - {entry.targetUrl} - local scope{" "}
               {entry.localScopeEnabled ? "on" : "off"}
+              {entry.roleProfileName ? ` - ${entry.roleProfileName} child scan` : ""}
             </option>
           ))}
         </select>
@@ -226,6 +239,7 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
 
       <details className="advanced-section">
         <summary>Report template customization (Markdown)</summary>
+        <div className="field"><label htmlFor="report-profile">Report profile</label><select id="report-profile" value={activeProfile} onChange={(event) => applyReportProfile(event.target.value)}><option>Custom</option><option>Engineering</option><option>Audit</option><option>Executive</option></select><p className="panel-note">Profiles set report defaults; all settings remain editable and are saved locally.</p></div>
         <div className="auth-cookie-row">
           <div>
             <label htmlFor="report-engagement">Engagement title</label>

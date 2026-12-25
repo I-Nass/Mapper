@@ -1,5 +1,18 @@
 # Mapper release notes
 
+## Unreleased
+
+- Added a shared evidence index and a Structure architecture map for routes, resources, endpoints, components, findings, technologies, and recovered source files.
+- Added capture-coverage counts and partial/capped reasons to Overview and exports, and retained coverage with stored sessions.
+- Added Admin, User, Manager, and custom role profiles for separate child sub-scans linked to their parent session. Profiles use keywords and path seeds as discovery hints; secrets are not stored.
+- Added Code Flow depth and direction controls, saved Structure/Visual/report settings, and Engineering, Audit, and Executive report presets.
+- Visual now separates captured evidence, reconstructed content, and missing evidence for the selected route.
+- Expanded Help with evidence interpretation, coverage, role sub-scans, saved views, report formats, and troubleshooting.
+- Code Flow cards now open the matching fetched source with context, can copy source references, and export the current graph as JSON or Mermaid.
+- Added a focused caller/callee map and corrected Code Flow’s counts to show the visible-card limit and analyzer cap.
+- Source-context highlight rows now use dark text for readable contrast.
+- Findings includes a local decoder for Base64, Base64URL, hex, URL percent encoding, common HTML entities, and JWT header/payload inspection. JWT signatures are not verified.
+
 ## 0.1.0 - local and private scope
 
 ### The switch
@@ -49,3 +62,20 @@ The Help tab has the steps to find the switch and an explanation of the chip.
 - Distribution config for Windows portable and NSIS, and Linux AppImage, DEB and RPM. Database recovery warns before a fresh start.
 
 Playwright is not installed on the build machine. The real browser test is opt-in with `MAPPER_PLAYWRIGHT=1`.
+
+## 0.4.0 - discovery and evidence hardening
+
+- Raised JavaScript and source-map fetch limits and preserved page response headers.
+- Added passive vulnerability indicators, endpoint collection exports, white-box correlation, and role comparison support.
+- Improved severity ordering and artifact persistence through the desktop shell.
+
+## 0.5.0 - workflow and Code Flow
+
+- Added the Code Flow view, CSS-in-JS extraction, command palette, and workflow-state database migration.
+- Added platform help for Windows and Linux and expanded saved scan-profile support.
+
+## 0.5.1 - source maps and connected inspection
+
+- Unpacked complete public source maps and connected source context to Code Flow.
+- Added source-context highlighting, keyword refetch, and the Help glossary.
+- Added context copy/export actions and clarified Code Flow analyzer/card limits.

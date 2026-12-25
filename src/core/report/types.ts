@@ -47,6 +47,8 @@ export interface ReportInput {
     status?: string;
     startedAt: string;
     completedAt?: string | null;
+    roleProfileName?: string | null;
+    parentSessionId?: string | null;
   };
   scope: {
     enabled: boolean;
@@ -60,6 +62,7 @@ export interface ReportInput {
   decisions?: readonly ReportDecision[];
   /** Discovered artifacts from the database, when the caller loads them. */
   artifacts?: ReportArtifacts;
+  coverage?: { attempted: number; fetched: number; failed: number; skipped: number; capped: number; cancelled: boolean; reasons: readonly string[] };
   /** Time the export was made. Default is the current time. */
   generatedAt?: string;
 }

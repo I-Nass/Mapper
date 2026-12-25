@@ -8,6 +8,7 @@ import type { Signature } from "../../core/technology/signatures.ts";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import type { ScanResult } from "../scanBrowser.ts";
 import type { SessionView } from "../session.ts";
+import { buildEvidenceIndex } from "../../core/evidence/index.ts";
 
 interface TechnologyProps {
   session: SessionView | null;
@@ -54,6 +55,7 @@ export function Technology({ session, result, crawl = null }: TechnologyProps) {
       extraSignatures,
     );
   }, [result, crawl, extraSignatures]);
+  const evidenceIndex = useMemo(() => crawl ? buildEvidenceIndex(crawl, matches.map((match) => ({ ...match, confidence: match.confidence as "observed" | "inferred" | "reconstructed" | "partial" | "unavailable" }))) : [], [crawl, matches]);
 
   const advisories = useMemo(
     () => checkLibraryAdvisories(crawl?.resources ?? result?.resources ?? [], crawl?.bodies ?? {}),
@@ -126,7 +128,7 @@ export function Technology({ session, result, crawl = null }: TechnologyProps) {
                 <li key={match.name}>
                   <strong>{match.name}</strong>{" "}
                   <span className={`confidence-badge confidence-${match.confidence}`}>{match.confidence}</span>
-                  <p className="panel-note">{match.category}. Evidence: {match.evidence.join(", ")}.</p>
+                  <p className="panel-note">{match.category}. Evidence: {match.evidence.join(", ")}. Evidence record: <code>{evidenceIndex.find((entry) => entry.id === `technology:${match.name}`)?.id ?? "not indexed"}</code>.</p>
                 </li>
               ))}
             </ul>

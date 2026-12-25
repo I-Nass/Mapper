@@ -12,6 +12,7 @@ import type { SessionView } from "../session.ts";
 import { evidenceFromCrawl, fetchRouteEvidence, resolveVisualRouteUrl } from "../routeEvidence.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { ReconstructionPreview, type ReconRenderStatus } from "../components/ReconstructionPreview.tsx";
+import { readSavedView, writeSavedView } from "../savedViews.ts";
 
 interface VisualProps {
   session: SessionView | null;
@@ -44,11 +45,12 @@ function setPreviewNetworkLock(on: boolean): void {
 }
 
 export function Visual({ session, crawl = null, route }: VisualProps) {
-  const [device, setDevice] = useState<Device>("desktop");
-  const [customSize, setCustomSize] = useState(false);
-  const [viewportWidth, setViewportWidth] = useState(1280);
-  const [viewportHeight, setViewportHeight] = useState(800);
-  const [mode, setMode] = useState<ReconMode>("inert");
+  const saved = readSavedView(`visual:${session?.sessionId ?? "global"}`, { device: "desktop" as Device, customSize: false, viewportWidth: 1280, viewportHeight: 800, mode: "inert" as ReconMode });
+  const [device, setDevice] = useState<Device>(saved.device);
+  const [customSize, setCustomSize] = useState(saved.customSize);
+  const [viewportWidth, setViewportWidth] = useState(saved.viewportWidth);
+  const [viewportHeight, setViewportHeight] = useState(saved.viewportHeight);
+  const [mode, setMode] = useState<ReconMode>(saved.mode);
   const [consent, setConsent] = useState(false);
   const [sideBySide, setSideBySide] = useState(true);
   const [showDomDiff, setShowDomDiff] = useState(false);
@@ -58,6 +60,10 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
   const [loading, setLoading] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [showVisualDiff, setShowVisualDiff] = useState(false);
+
+  useEffect(() => {
+    if (session) writeSavedView(`visual:${session.sessionId}`, { device, customSize, viewportWidth, viewportHeight, mode });
+  }, [session, device, customSize, viewportWidth, viewportHeight, mode]);
 
   const routeUrl = useMemo(
     () => resolveVisualRouteUrl(route, session?.targetUrl),
@@ -446,6 +452,29 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
                   Classification: <strong>{activeBundle.classification}</strong>. Scripts found: {activeBundle.scriptCount}. Media
                   referenced: {evidence?.media.length ?? 0}.
                 </p>
+
+                <section className="visual-evidence-panel" aria-label="Evidence separation for selected route">
+                  <div className="visual-evidence-column">
+                    <h2>Captured evidence</h2>
+                    <ul className="result-list">
+                      <li>HTML: {evidence?.status ? `HTTP ${evidence.status} · ${evidence.html.length} characters` : "not captured"}</li>
+                      <li>CSS: {evidence?.resources.filter((resource) => resource.kind === "css").length ?? 0} stylesheet reference(s) · {effectiveCss.length} characters available</li>
+                      <li>Scripts: {evidence?.scripts.length ?? 0} reference(s) · {activeBundle.scriptCount} available to reconstruction</li>
+                      <li>Assets: {evidence?.media.length ?? 0} media reference(s)</li>
+                      <li>Playwright screenshot: {screenshotBase64 ? "captured" : "not available for this route"}</li>
+                    </ul>
+                    <p className="panel-note">The screenshot is a browser capture when available. The preview below is a sanitized reconstruction.</p>
+                  </div>
+                  <div className="visual-evidence-column">
+                    <h2>Reconstructed content</h2>
+                    <p>{activeBundle.classification}. Mapper rebuilds this preview from the listed evidence; it is not a pixel-identical live page.</p>
+                    <p className="panel-note">Route components and forms below are extracted or inferred from accessible HTML, CSS, and JavaScript.</p>
+                  </div>
+                  <div className="visual-evidence-column visual-evidence-missing">
+                    <h2>Missing evidence</h2>
+                    {activeBundle.missing.length > 0 || evidence?.error ? <ul className="result-list">{activeBundle.missing.map((item) => <li key={item}>{item}</li>)}{evidence?.error ? <li>{evidence.error}</li> : null}</ul> : <p>No missing evidence was reported for this reconstruction. Dynamic states and protected content may still be absent.</p>}
+                  </div>
+                </section>
 
                 {activeBundle.missing.length > 0 ? (
                   <div className="blocked-message" role="note">

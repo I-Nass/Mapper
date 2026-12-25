@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { analyseVulnerabilityIndicators, type VulnerabilityIndicator } from "../../core/analysis/vulnIndicators.ts";
 import type { WhiteboxCorrelationResult } from "../../core/analysis/whiteboxCorrelate.ts";
@@ -15,11 +15,14 @@ import type { CrawlResult, DiscoveredFinding } from "../../core/discovery/crawle
 import { searchFetchedBodies } from "../../core/discovery/searchBodies.ts";
 import { updateFindingNote, updateFindingStatus, type FindingStatus } from "../../core/db/artifactRepository.ts";
 import { detectTechnologies } from "../../core/technology/detect.ts";
+import { buildEvidenceIndex } from "../../core/evidence/index.ts";
+import { readSavedView, writeSavedView } from "../savedViews.ts";
 import { renderSarifReport } from "../../core/report/sarif.ts";
 import { buildUrlList } from "../../core/report/urlList.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { ScopeChip, chipLabel } from "../components/ScopeChip.tsx";
 import { SourceContextDrawer } from "../components/SourceContextDrawer.tsx";
+import { EncodingDecoder } from "../components/EncodingDecoder.tsx";
 import { getDatabase } from "../db.ts";
 import { downloadFile } from "../download.ts";
 import { reportInputFromSession } from "../reportAdapter.ts";
@@ -132,13 +135,16 @@ function ResourcesBody({
   crawl: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
 }) {
-  const [mimeFilter, setMimeFilter] = useState("all");
-  const [sizeFilter, setSizeFilter] = useState<"all" | "small" | "medium" | "large">("all");
-  const [duplicatesOnly, setDuplicatesOnly] = useState(false);
+  const saved = readSavedView(`resources:${session.sessionId}`, { mimeFilter: "all", sizeFilter: "all" as const, duplicatesOnly: false, bodySearch: "", bodyRegex: false, showHeaders: false });
+  const [mimeFilter, setMimeFilter] = useState(saved.mimeFilter);
+  const [sizeFilter, setSizeFilter] = useState<"all" | "small" | "medium" | "large">(saved.sizeFilter);
+  const [duplicatesOnly, setDuplicatesOnly] = useState(saved.duplicatesOnly);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [bodySearch, setBodySearch] = useState("");
-  const [bodyRegex, setBodyRegex] = useState(false);
-  const [showHeaders, setShowHeaders] = useState(false);
+  const [bodySearch, setBodySearch] = useState(saved.bodySearch);
+  const [bodyRegex, setBodyRegex] = useState(saved.bodyRegex);
+  const [showHeaders, setShowHeaders] = useState(saved.showHeaders);
+
+  useEffect(() => writeSavedView(`resources:${session.sessionId}`, { mimeFilter, sizeFilter, duplicatesOnly, bodySearch, bodyRegex, showHeaders }), [session.sessionId, mimeFilter, sizeFilter, duplicatesOnly, bodySearch, bodyRegex, showHeaders]);
 
   const bodies = crawl?.bodies ?? {};
   const bodyHits = useMemo(
@@ -382,12 +388,17 @@ interface EvidenceView {
  * Evidence line with an on-demand reveal. The redacted text stays the default;
  * the raw value is only shown after an explicit click (Section 5.5).
  */
-function FindingEvidence({ finding }: { finding: EvidenceView }) {
+function FindingEvidence({ finding, onDecode }: { finding: EvidenceView; onDecode: (value: string) => void }) {
   const [shown, setShown] = useState(false);
   const canReveal = finding.redacted && finding.reveal !== null && finding.reveal !== "";
 
   if (!canReveal) {
-    return <p className="panel-note">Evidence: {finding.evidence ?? "none"}</p>;
+    return (
+      <p className="panel-note">
+        Evidence: {finding.evidence ?? "none"}{" "}
+        {finding.evidence ? <button type="button" className="button button-secondary button-compact" onClick={() => onDecode(finding.evidence!)}>Decode evidence</button> : null}
+      </p>
+    );
   }
 
   return (
@@ -401,6 +412,7 @@ function FindingEvidence({ finding }: { finding: EvidenceView }) {
       >
         {shown ? "Hide" : "Reveal"}
       </button>
+      {shown ? <button type="button" className="button button-secondary button-compact" onClick={() => onDecode(finding.reveal!)}>Decode revealed value</button> : null}
     </p>
   );
 }
@@ -416,9 +428,11 @@ function FindingsBody({
   crawl: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
 }) {
-  const [severityFilter, setSeverityFilter] = useState<"all" | "high" | "medium" | "low" | "info">("all");
-  const [categoryFilter, setCategoryFilter] = useState<string>("all");
-  const [locationFilter, setLocationFilter] = useState<string>("");
+  const evidenceIndex = useMemo(() => crawl ? buildEvidenceIndex(crawl) : [], [crawl]);
+  const saved = readSavedView(`findings:${session.sessionId}`, { severityFilter: "all" as const, categoryFilter: "all", locationFilter: "", indicatorConfidence: "all" as const });
+  const [severityFilter, setSeverityFilter] = useState<"all" | "high" | "medium" | "low" | "info">(saved.severityFilter);
+  const [categoryFilter, setCategoryFilter] = useState<string>(saved.categoryFilter);
+  const [locationFilter, setLocationFilter] = useState<string>(saved.locationFilter);
   const [statuses, setStatuses] = useState<Record<string, FindingStatus>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [noteSavedKey, setNoteSavedKey] = useState<string | null>(null);
@@ -431,10 +445,13 @@ function FindingsBody({
   const [customRules, setCustomRules] = useState<CustomRegexRule[]>([]);
   const [suppressPattern, setSuppressPattern] = useState("");
   const [suppressions, setSuppressions] = useState<SuppressionRule[]>([]);
-  const [indicatorConfidence, setIndicatorConfidence] = useState<"all" | "observed" | "inferred">("all");
+  const [indicatorConfidence, setIndicatorConfidence] = useState<"all" | "observed" | "inferred">(saved.indicatorConfidence);
   const [whiteboxDir, setWhiteboxDir] = useState("");
   const [whiteboxResult, setWhiteboxResult] = useState<WhiteboxCorrelationResult | null>(null);
   const [whiteboxError, setWhiteboxError] = useState<string | null>(null);
+  const [decoderSeed, setDecoderSeed] = useState<{ value: string; key: number } | null>(null);
+
+  useEffect(() => writeSavedView(`findings:${session.sessionId}`, { severityFilter, categoryFilter, locationFilter, indicatorConfidence }), [session.sessionId, severityFilter, categoryFilter, locationFilter, indicatorConfidence]);
 
   const indicators: VulnerabilityIndicator[] = useMemo(() => {
     if (crawl?.indicators && crawl.indicators.length > 0) return crawl.indicators;
@@ -645,6 +662,8 @@ function FindingsBody({
         </div>
       ) : null}
 
+      <EncodingDecoder seed={decoderSeed} />
+
       <details className="advanced-section">
         <summary>Custom regex rules ({customRules.length}) &amp; suppression rules ({suppressions.length})</summary>
         <div className="endpoint-controls">
@@ -789,6 +808,7 @@ function FindingsBody({
                   <span className="kind-badge">confidence {finding.confidenceScore}%</span>
                 ) : null}{" "}
                 <strong>{finding.title}</strong>
+                <span className="panel-note"> Evidence record: <code>{evidenceIndex.find((record) => record.kind === "finding" && record.title === finding.title)?.id ?? "not indexed"}</code></span>
                 <div className="triage-row">
                   <label>
                     Status{" "}
@@ -837,7 +857,7 @@ function FindingsBody({
                     ) : null}
                   </p>
                 ) : null}
-                <FindingEvidence finding={finding} />
+                <FindingEvidence finding={finding} onDecode={(value) => setDecoderSeed({ value, key: Date.now() })} />
                 <div className="triage-note-row">
                   <input
                     type="text"

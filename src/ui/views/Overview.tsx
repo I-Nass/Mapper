@@ -72,8 +72,8 @@ export function Overview({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { tag_name?: string; html_url?: string };
       const latest = data.tag_name ?? "";
-      if (!latest || latest === "v0.5.1") {
-        setUpdateStatus({ label: "Up to date (v0.5.1)" });
+      if (!latest || latest === "v0.5.2") {
+        setUpdateStatus({ label: "Up to date (v0.5.2)" });
       } else {
         setUpdateStatus({ label: `Update available: ${latest}`, url: data.html_url });
       }
@@ -273,6 +273,7 @@ export function Overview({
             {crawl?.rendering ? ` · Rendering: ${crawl.rendering.summary.model}` : ""}
             {crawl?.cancelled ? " · Cancelled (partial results)" : ""}
           </p>
+          {session.roleProfileName ? <div className="scope-banner"><strong>{session.roleProfileName} role sub-scan</strong><p>Linked to parent session {session.parentSessionId ?? "unavailable"}. Role paths are discovery hints; this result does not confirm role access.</p>{sessions.find((entry) => entry.sessionId === session.parentSessionId) ? <button type="button" className="button button-secondary" onClick={() => onOpenSession(sessions.find((entry) => entry.sessionId === session.parentSessionId)!)}>Open parent session</button> : null}</div> : null}
 
           <div className="form-actions" role="group" aria-label="Quick actions">
             <button type="button" className="button button-secondary" onClick={onRerunLast} disabled={scanning}>
@@ -380,6 +381,15 @@ export function Overview({
                 Cancel crawl
               </button>
             </div>
+          ) : null}
+
+          {crawl?.coverage ? (
+            <section className="capture-coverage" aria-label="Capture coverage">
+              <h2>Capture coverage</h2>
+              <div className="coverage-grid"><span>Attempted <strong>{crawl.coverage.attempted}</strong></span><span>Fetched <strong>{crawl.coverage.fetched}</strong></span><span>Failed/blocked <strong>{crawl.coverage.failed}</strong></span><span>Skipped <strong>{crawl.coverage.skipped}</strong></span><span>Capped <strong>{crawl.coverage.capped}</strong></span></div>
+              {crawl.coverage.reasons.map((reason) => <p className="panel-note" key={reason}>{reason}</p>)}
+              <p className="panel-note">Skipped counts are currently only reported when the crawler can identify a deliberate skip. A zero does not imply every candidate was fetched.</p>
+            </section>
           ) : null}
 
           <div className="overview-grid">

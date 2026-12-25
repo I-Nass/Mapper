@@ -124,7 +124,7 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
                       </td>
                     ) : null}
                     <td>{formatTime(row.startedAt)}</td>
-                    <td className="cell-url">{row.targetUrl}</td>
+                    <td className="cell-url">{row.targetUrl}{entry?.roleProfileName ? <p className="panel-note"><span className="kind-badge">{entry.roleProfileName} child scan</span>{entry.parentSessionId ? ` Parent: ${entry.parentSessionId}` : ""}</p> : null}</td>
                     <td>
                       <span className={row.localScope === "Yes" ? "flag flag-on" : "flag"}>
                         {row.localScope}

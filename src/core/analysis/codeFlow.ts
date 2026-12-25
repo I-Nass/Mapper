@@ -43,6 +43,8 @@ export interface CodeFlowGraph {
   functions: FunctionNode[];
   sharedVariables: DataFlowLink[];
   totalFunctions: number;
+  /** True when the analyzer hit MAX_FUNCTIONS; more functions may be present. */
+  truncated: boolean;
 }
 
 export interface SourceMapFileInventory {
@@ -342,7 +344,12 @@ export function traceCodeFlow(bodies: Record<string, string>, focusQuery?: strin
 
   const query = (focusQuery ?? "").trim().toLowerCase();
   if (!query) {
-    return { functions: nodes, sharedVariables: sharedVariables.slice(0, 60), totalFunctions: nodes.length };
+    return {
+      functions: nodes,
+      sharedVariables: sharedVariables.slice(0, 60),
+      totalFunctions: nodes.length,
+      truncated: rawFunctions.length >= MAX_FUNCTIONS,
+    };
   }
 
   const direct = new Set<string>();
@@ -369,6 +376,7 @@ export function traceCodeFlow(bodies: Record<string, string>, focusQuery?: strin
         v.readers.some((r) => direct.has(r)),
     ),
     totalFunctions: nodes.length,
+    truncated: rawFunctions.length >= MAX_FUNCTIONS,
   };
 }
 

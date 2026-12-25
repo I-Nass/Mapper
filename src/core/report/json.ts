@@ -27,6 +27,7 @@ export interface ReportJson {
   scope: ScopeJson;
   decisions: ReportInput["decisions"];
   artifacts: ReportInput["artifacts"] | null;
+  coverage?: ReportInput["coverage"];
 }
 
 export function buildJsonReport(input: ReportInput, now: Date = new Date()): ReportJson {
@@ -50,6 +51,7 @@ export function buildJsonReport(input: ReportInput, now: Date = new Date()): Rep
     },
     decisions: input.decisions ?? [],
     artifacts: input.artifacts ?? null,
+    ...(input.coverage ? { coverage: input.coverage } : {}),
   };
 }
 

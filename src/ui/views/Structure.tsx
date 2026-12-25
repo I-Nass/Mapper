@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import { isInternalNoiseRoute } from "../../core/discovery/modes.ts";
 import { traceCodeFlow } from "../../core/analysis/codeFlow.ts";
+import { buildArchitectureMap, buildEvidenceIndex } from "../../core/evidence/index.ts";
+import { detectTechnologies } from "../../core/technology/detect.ts";
 import { analyseDeadRoutesAndCss } from "../../core/visual/cssInJs.ts";
 import { RENDERING_LABELS } from "../../core/rendering/classify.ts";
 import type {
@@ -19,10 +21,14 @@ import { exportGraphSvg, exportTreeJson, exportTreeMermaid } from "../../core/st
 import type { StructureSearch } from "../../core/structure/search.ts";
 import { EMPTY_SEARCH, isSearchActive, matchingIds } from "../../core/structure/search.ts";
 import { downloadFile } from "../download.ts";
+import { CopyButton } from "../components/CopyButton.tsx";
+import { SourceContextDrawer } from "../components/SourceContextDrawer.tsx";
 import type { SessionView } from "../session.ts";
 import { KIND_LABELS, RouteTree, SOURCE_LABELS } from "../components/RouteTree.tsx";
 import { StructureGraph } from "../components/StructureGraph.tsx";
 import { StructureGraph3d } from "../components/StructureGraph3d.tsx";
+import { readSavedView, writeSavedView } from "../savedViews.ts";
+import { BUILTIN_ROLE_PROFILES, loadRoleProfiles, saveRoleProfile, type RoleScanProfile } from "../roleProfiles.ts";
 
 interface StructureProps {
   session: SessionView | null;
@@ -30,11 +36,29 @@ interface StructureProps {
   scanning: boolean;
   onSelect: (route: string) => void;
   codeFlowRequest?: { query: string; nonce: number } | null;
+  onRoleSubscan?: (profile: RoleScanProfile, reuseAuthentication: boolean) => void;
 }
 
 const KINDS: RouteKind[] = ["view", "query", "asset", "other"];
 const SOURCES: RouteSource[] = ["html-link", "js-route", "manifest", "browser", "robots", "sitemap"];
 const CONFIDENCES: Confidence[] = ["observed", "reconstructed", "partial", "inferred", "unavailable"];
+
+function codeFlowMermaid(functions: readonly import("../../core/analysis/codeFlow.ts").FunctionNode[]): string {
+  const ids = new Map(functions.map((fn, index) => [fn.name, `f${index}`]));
+  const lines = ["flowchart LR"];
+  functions.forEach((fn, index) => {
+    lines.push(`  f${index}[\"${fn.name}()\"]`);
+    for (const callee of fn.calls) {
+      const target = ids.get(callee);
+      if (target) lines.push(`  f${index} --> ${target}`);
+    }
+  });
+  return `${lines.join("\n")}\n`;
+}
+
+function sourceCopyLabel(url: string): string {
+  return url.includes(".map#") ? "Copy source reference" : "Copy source link";
+}
 
 function toggle<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
@@ -63,13 +87,47 @@ function SearchChip({
   );
 }
 
-export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest = null }: StructureProps) {
-  const [view, setView] = useState<"tree" | "graph" | "3d" | "origins" | "codeflow">("tree");
-  const [groupBy, setGroupBy] = useState<"hierarchy" | "confidence" | "source">("hierarchy");
-  const [selected, setSelected] = useState<string | null>(null);
-  const [hideAssets, setHideAssets] = useState(false);
-  const [hideInternals, setHideInternals] = useState(true);
-  const [flowFilter, setFlowFilter] = useState("");
+export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest = null, onRoleSubscan }: StructureProps) {
+  const savedStructure = readSavedView(`structure:${session?.sessionId ?? "global"}`, { view: "tree" as const, selected: null as string | null, hideAssets: false, hideInternals: true, flowFilter: "", flowDepth: 1, flowFocusId: null as string | null, flowDirection: "both" as const, groupBy: "hierarchy" as const, search: EMPTY_SEARCH });
+  const [view, setView] = useState<"tree" | "graph" | "3d" | "origins" | "codeflow" | "architecture">(savedStructure.view);
+  const [groupBy, setGroupBy] = useState<"hierarchy" | "confidence" | "source">(savedStructure.groupBy);
+  const [selected, setSelected] = useState<string | null>(savedStructure.selected);
+  const [hideAssets, setHideAssets] = useState(savedStructure.hideAssets);
+  const [hideInternals, setHideInternals] = useState(savedStructure.hideInternals);
+  const [flowFilter, setFlowFilter] = useState(savedStructure.flowFilter);
+  const [flowFocusId, setFlowFocusId] = useState<string | null>(savedStructure.flowFocusId);
+  const [flowSource, setFlowSource] = useState<import("../../core/analysis/codeFlow.ts").FunctionNode | null>(null);
+  const [flowDepth, setFlowDepth] = useState(savedStructure.flowDepth);
+  const [flowDirection, setFlowDirection] = useState<"both" | "callers" | "callees">(savedStructure.flowDirection);
+  const [search, setSearch] = useState<StructureSearch>(savedStructure.search);
+  const [architectureKind, setArchitectureKind] = useState("all");
+  const [architectureConfidence, setArchitectureConfidence] = useState("all");
+  const [roleProfiles, setRoleProfiles] = useState<RoleScanProfile[]>(() => loadRoleProfiles());
+  const [roleName, setRoleName] = useState("Admin");
+  const [roleKeywords, setRoleKeywords] = useState("admin, manage, settings, users");
+  const [rolePaths, setRolePaths] = useState("/admin\n/dashboard\n/api/admin");
+  const [roleIncludes, setRoleIncludes] = useState("");
+  const [roleExcludes, setRoleExcludes] = useState("");
+  const [roleStatus, setRoleStatus] = useState<string | null>(null);
+  const [reuseAuthentication, setReuseAuthentication] = useState(false);
+  const evidenceIndex = useMemo(() => {
+    if (crawl === null) return [];
+    const bodies = crawl.bodies ?? {};
+    const js = crawl.resources.filter((resource) => resource.kind === "js").map((resource) => bodies[resource.url] ?? "").join("\n");
+    const css = crawl.resources.filter((resource) => resource.kind === "css").map((resource) => bodies[resource.url] ?? "").join("\n");
+    const technologies = detectTechnologies({ js, css, headers: crawl.responseHeaders, resources: crawl.resources.map((resource) => ({ url: resource.url })) });
+    return buildEvidenceIndex(crawl, technologies);
+  }, [crawl]);
+  const architecture = useMemo(() => buildArchitectureMap(evidenceIndex), [evidenceIndex]);
+  const visibleArchitecture = useMemo(() => {
+    const nodes = architecture.nodes.filter((node) => (architectureKind === "all" || node.kind === architectureKind) && (architectureConfidence === "all" || node.confidence === architectureConfidence));
+    const ids = new Set(nodes.map((node) => node.id));
+    return { nodes, edges: architecture.edges.filter((edge) => ids.has(edge.from) && ids.has(edge.to)) };
+  }, [architecture, architectureKind, architectureConfidence]);
+
+  useEffect(() => {
+    if (session) writeSavedView(`structure:${session.sessionId}`, { view, selected, hideAssets, hideInternals, flowFilter, flowDepth, flowFocusId, flowDirection, groupBy, search });
+  }, [session, view, selected, hideAssets, hideInternals, flowFilter, flowDepth, flowFocusId, flowDirection, groupBy, search]);
 
   useEffect(() => {
     if (codeFlowRequest !== null) {
@@ -79,7 +137,6 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
   }, [codeFlowRequest]);
   const [focus, setFocus] = useState(false);
   const [fitSignal, setFitSignal] = useState(0);
-  const [search, setSearch] = useState<StructureSearch>(EMPTY_SEARCH);
   const [depthLimit, setDepthLimit] = useState<number | null>(null);
 
   const noiseCount = useMemo(
@@ -98,6 +155,60 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
     () => (view === "codeflow" && crawl?.bodies ? traceCodeFlow(crawl.bodies, flowFilter) : null),
     [view, crawl, flowFilter],
   );
+  const focusedFlow =
+    codeFlow?.functions.find((fn) => fn.id === flowFocusId) ??
+    codeFlow?.functions.find((fn) => fn.name.toLowerCase() === flowFilter.trim().toLowerCase()) ??
+    codeFlow?.functions[0] ??
+    null;
+  const visibleCallers = focusedFlow && flowDirection !== "callees" ? focusedFlow.calledBy : [];
+  const visibleCallees = focusedFlow && flowDirection !== "callers" ? focusedFlow.calls : [];
+  const flowNeighborhood = useMemo(() => {
+    if (!codeFlow || !focusedFlow) return [];
+    const seen = new Set([focusedFlow.name]);
+    let frontier = new Set([focusedFlow.name]);
+    const result: Array<{ depth: number; fn: import("../../core/analysis/codeFlow.ts").FunctionNode }> = [];
+    for (let depth = 1; depth <= flowDepth; depth += 1) {
+      const next = new Set<string>();
+      for (const fn of codeFlow.functions) {
+        if (!frontier.has(fn.name)) continue;
+        if (flowDirection !== "callers") for (const name of fn.calls) next.add(name);
+        if (flowDirection !== "callees") for (const name of fn.calledBy) next.add(name);
+      }
+      frontier = new Set([...next].filter((name) => !seen.has(name)));
+      for (const name of frontier) {
+        seen.add(name);
+        const fn = codeFlow.functions.find((entry) => entry.name === name);
+        if (fn) result.push({ depth, fn });
+      }
+    }
+    return result;
+  }, [codeFlow, focusedFlow, flowDepth, flowDirection]);
+
+  function exportCodeFlow(format: "json" | "mmd"): void {
+    if (!codeFlow || !focusedFlow) return;
+    const focusNames = new Set([focusedFlow.name]);
+    let frontier = new Set([focusedFlow.name]);
+    for (let depth = 0; depth < flowDepth; depth += 1) {
+      const next = new Set<string>();
+      for (const fn of codeFlow.functions) {
+        if (frontier.has(fn.name)) {
+          if (flowDirection !== "callers") for (const name of fn.calls) next.add(name);
+          if (flowDirection !== "callees") for (const name of fn.calledBy) next.add(name);
+        }
+      }
+      for (const name of next) focusNames.add(name);
+      frontier = next;
+    }
+    const functions = codeFlow.functions.filter((fn) => focusNames.has(fn.name));
+    const sharedVariables = codeFlow.sharedVariables.filter((entry) =>
+      [...entry.writers, ...entry.readers].some((name) => focusNames.has(name)),
+    );
+    const focusedGraph = { ...codeFlow, functions, sharedVariables };
+    const focusSlug = focusedFlow.name.replace(/[^a-z0-9_-]+/gi, "_").slice(0, 48) || "focus";
+    const filename = `mapper-codeflow-${focusSlug}-${session?.sessionId ?? "current"}.${format}`;
+    const body = format === "json" ? JSON.stringify(focusedGraph, null, 2) : codeFlowMermaid(functions);
+    downloadFile(filename, [body], format === "json" ? "application/json;charset=utf-8" : "text/plain;charset=utf-8");
+  }
 
   const deadReport = useMemo(
     () =>
@@ -222,6 +333,16 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
     setFitSignal((value) => value + 1);
   }
 
+  function applyRole(profile: RoleScanProfile): void {
+    setRoleName(profile.name); setRoleKeywords(profile.keywords.join(", ")); setRolePaths(profile.seedPaths.join("\n"));
+    setRoleIncludes(profile.includePaths.join("\n")); setRoleExcludes(profile.excludePaths.join("\n"));
+  }
+
+  function currentRole(): RoleScanProfile {
+    const lines = (value: string) => value.split(/[\n,]/).map((part) => part.trim()).filter(Boolean);
+    return { id: `custom-${roleName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, name: roleName.trim() || "Custom role", keywords: lines(roleKeywords), seedPaths: lines(rolePaths), includePaths: lines(roleIncludes), excludePaths: lines(roleExcludes) };
+  }
+
   if (session === null) {
     return (
       <section className="panel" aria-labelledby="structure-title">
@@ -254,13 +375,14 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
 
       {scanning ? <p className="panel-note">Crawling the target…</p> : null}
       {!scanning && crawl === null ? (
-        <p className="empty-state">No route data yet. Start a scan on the New scan tab.</p>
+        <p className="empty-state">No route data is available for this session. It may still be loading, have no saved crawl artifacts, or have failed to reload. Start a new scan or open Help for session recovery guidance.</p>
       ) : null}
       {!scanning && crawl !== null && crawl.errors.length > 0 ? (
         <p className="panel-note">
           {crawl.errors.length} URL{crawl.errors.length === 1 ? "" : "s"} were blocked or unreachable and are left out of the map.
         </p>
       ) : null}
+      {crawl?.coverage ? <p className="panel-note">Coverage: {crawl.coverage.fetched} fetched of {crawl.coverage.attempted} attempted · {crawl.coverage.capped} capped · {crawl.coverage.cancelled ? "partial, cancelled" : ""}</p> : null}
 
       {!scanning && tree !== null && graph !== null && visible !== null ? (
         <>
@@ -292,6 +414,9 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
             </button>
             <button type="button" className={`button ${view === "codeflow" ? "button-primary" : "button-secondary"}`} onClick={() => setView("codeflow")}>
               Code Flow
+            </button>
+            <button type="button" className={`button ${view === "architecture" ? "button-primary" : "button-secondary"}`} onClick={() => setView("architecture")}>
+              Architecture map ({architecture.nodes.length})
             </button>
             <button
               type="button"
@@ -368,6 +493,27 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
               </label>
             ) : null}
           </div>
+
+          <details className="advanced-section role-subscan">
+            <summary>Role-focused sub-scan</summary>
+            <p className="panel-note">Creates a separate session linked to this scan. Role names and paths are discovery hints; results do not confirm access or prove a role exists.</p>
+            {session.authenticated ? <label className="structure-filter"><input type="checkbox" checked={reuseAuthentication} onChange={(event) => setReuseAuthentication(event.target.checked)} />Reuse this session's in-memory authentication for the sub-scan</label> : <p className="panel-note">This parent session has no authenticated context. Start an authenticated session through New scan if authorized.</p>}
+            <div className="endpoint-controls">
+              <label>Profiles <select aria-label="Role scan profile" value="" onChange={(event) => { const profile = [...BUILTIN_ROLE_PROFILES, ...roleProfiles].find((entry) => entry.id === event.target.value); if (profile) applyRole(profile); }}><option value="">Choose profile…</option>{[...BUILTIN_ROLE_PROFILES, ...roleProfiles].map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label>
+              <label>Role name <input value={roleName} onChange={(event) => setRoleName(event.target.value)} /></label>
+              <label>Keywords <input value={roleKeywords} onChange={(event) => setRoleKeywords(event.target.value)} placeholder="admin, manage" /></label>
+            </div>
+            <div className="auth-cookie-row">
+              <label>Seed paths<textarea rows={3} value={rolePaths} onChange={(event) => setRolePaths(event.target.value)} placeholder="/admin&#10;/api/admin" /></label>
+              <label>Include paths<textarea rows={3} value={roleIncludes} onChange={(event) => setRoleIncludes(event.target.value)} placeholder="Optional path globs" /></label>
+              <label>Exclude paths<textarea rows={3} value={roleExcludes} onChange={(event) => setRoleExcludes(event.target.value)} placeholder="Optional path globs" /></label>
+            </div>
+            <div className="form-actions">
+              <button type="button" className="button button-secondary" onClick={() => { const profile = currentRole(); setRoleProfiles(saveRoleProfile(profile)); setRoleStatus(`Saved ${profile.name} role profile locally.`); }}>Save role profile</button>
+              <button type="button" className="button button-primary" disabled={scanning || !onRoleSubscan || currentRole().seedPaths.length === 0} onClick={() => { const profile = currentRole(); setRoleStatus(`Starting separate ${profile.name} sub-scan…`); onRoleSubscan?.(profile, reuseAuthentication); }}>Start {roleName || "custom"} sub-scan</button>
+              {roleStatus ? <span className="panel-note" role="status">{roleStatus}</span> : null}
+            </div>
+          </details>
 
           {graphView ? (
             <div className="structure-search">
@@ -507,6 +653,8 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
               {view === "codeflow" ? (
                 <div>
                   <div className="endpoint-controls">
+                    <label>Map depth <select aria-label="Code Flow map depth" value={flowDepth} onChange={(e) => setFlowDepth(Number(e.target.value))}><option value={1}>1 hop</option><option value={2}>2 hops</option><option value={3}>3 hops</option></select></label>
+                    <label>Direction <select aria-label="Code Flow direction" value={flowDirection} onChange={(e) => setFlowDirection(e.target.value as "both" | "callers" | "callees")}><option value="both">Callers and callees</option><option value="callers">Callers only</option><option value="callees">Callees only</option></select></label>
                     <input
                       type="search"
                       className="endpoint-search"
@@ -517,10 +665,65 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
                     />
                     <span className="panel-note">
                       {codeFlow
-                        ? `${codeFlow.functions.length} of ${codeFlow.totalFunctions} functions · ${codeFlow.sharedVariables.length} shared state links`
+                        ? `${Math.min(codeFlow.functions.length, 60)} cards shown · ${codeFlow.functions.length} matched · ${codeFlow.truncated ? `at least ${codeFlow.totalFunctions} analyzed (safety cap reached)` : `${codeFlow.totalFunctions} analyzed`} · ${codeFlow.sharedVariables.length} shared state links`
                         : "No JS bodies retained in memory for Code Flow analysis."}
                     </span>
+                    <button type="button" className="button button-secondary" disabled={!focusedFlow} onClick={() => exportCodeFlow("json")}>
+                      Export focus JSON
+                    </button>
+                    <button type="button" className="button button-secondary" disabled={!focusedFlow} onClick={() => exportCodeFlow("mmd")}>
+                      Export focus Mermaid
+                    </button>
                   </div>
+                  {focusedFlow ? (
+                    <section className="overview-metric-box" aria-label="Focused code-flow map">
+                      <div className="table-actions">
+                        <div>
+                          <strong>Call map · {focusedFlow.name}()</strong>
+                          <p className="panel-note">Showing {flowDepth}-hop {flowDirection} context. Select a caller or callee to move through the map. This is a static, inferred call graph.</p>
+                        </div>
+                          <CopyButton value={`${focusedFlow.sourceUrl}#L${focusedFlow.line}`} label="Copy function reference" />
+                      </div>
+                      {flowDepth > 1 ? <div className="codeflow-neighborhood"><h4>Expanded neighborhood ({flowNeighborhood.length})</h4><p className="panel-note">Static call links within {flowDepth} hops; click a function to refocus.</p>{flowNeighborhood.map(({ depth, fn }) => <button key={`${depth}-${fn.id}`} type="button" className="codeflow-map-node" onClick={() => setFlowFocusId(fn.id)}>{fn.name}() · {depth} hop{depth === 1 ? "" : "s"} · {fn.sourceUrl.split("/").pop()}:{fn.line}</button>)}</div> : null}
+                      <div className="codeflow-map">
+                        <div className="codeflow-map-column">
+                          <h4>Callers →</h4>
+                          {visibleCallers.length === 0 ? <p className="codeflow-map-empty">No callers detected</p> : null}
+                          {visibleCallers.slice(0, 12).map((name) => {
+                            const neighbor = codeFlow?.functions.find((fn) => fn.name === name);
+                            return neighbor ? (
+                              <button key={`caller-${neighbor.id}`} type="button" className="codeflow-map-node" aria-pressed={neighbor.id === focusedFlow.id} onClick={() => setFlowFocusId(neighbor.id)}>{name}()</button>
+                            ) : <button key={`caller-${name}`} type="button" className="codeflow-map-node" onClick={() => { setFlowFocusId(null); setFlowFilter(name); }}>{name}() · expand</button>;
+                          })}
+                        </div>
+                        <div className="codeflow-map-column">
+                          <h4>Focus</h4>
+                          <button type="button" className="codeflow-map-node" aria-pressed="true" onClick={() => setFlowSource(focusedFlow)}>{focusedFlow.name}() · {focusedFlow.sourceUrl.split("/").pop()}</button>
+                          <button type="button" className="button button-secondary" onClick={() => setFlowSource(focusedFlow)}>View file context</button>
+                        </div>
+                        <div className="codeflow-map-column">
+                          <h4>→ Callees</h4>
+                          {visibleCallees.length === 0 ? <p className="codeflow-map-empty">No callees detected</p> : null}
+                          {visibleCallees.slice(0, 12).map((name) => {
+                            const neighbor = codeFlow?.functions.find((fn) => fn.name === name);
+                            return neighbor ? (
+                              <button key={`callee-${neighbor.id}`} type="button" className="codeflow-map-node" aria-pressed={neighbor.id === focusedFlow.id} onClick={() => setFlowFocusId(neighbor.id)}>{name}()</button>
+                            ) : <button key={`callee-${name}`} type="button" className="codeflow-map-node" onClick={() => { setFlowFocusId(null); setFlowFilter(name); }}>{name}() · expand</button>;
+                          })}
+                        </div>
+                      </div>
+                    </section>
+                  ) : null}
+                  {flowSource ? (
+                    <SourceContextDrawer
+                      sourceUrl={flowSource.sourceUrl}
+                      body={crawl?.bodies?.[flowSource.sourceUrl] ?? null}
+                      targetLine={flowSource.line}
+                      highlightText={flowSource.name}
+                      onClose={() => setFlowSource(null)}
+                      onTraceCodeFlow={(query) => setFlowFilter(query)}
+                    />
+                  ) : null}
                   {codeFlow && codeFlow.sharedVariables.length > 0 ? (
                     <details className="advanced-section" open>
                       <summary>Shared State &amp; Variable Lineage ({codeFlow.sharedVariables.length})</summary>
@@ -546,6 +749,13 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
                             {fn.exported ? <span className="kind-badge">export</span> : null}
                             <span className="panel-note">:{fn.line}</span>
                           </h3>
+                          <p className="panel-note codeflow-source-path" title={fn.sourceUrl}>{fn.sourceUrl}</p>
+                          <div className="form-actions">
+                            <CopyButton value={fn.sourceUrl} label={sourceCopyLabel(fn.sourceUrl)} />
+                            <button type="button" className="button button-secondary button-compact" onClick={() => { setFlowFocusId(fn.id); setFlowSource(fn); }}>
+                              View file context
+                            </button>
+                          </div>
                           {fn.behaviors.length > 0 ? (
                             <div>
                               {fn.behaviors.map((b) => (
@@ -571,9 +781,28 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
                       ))}
                     </div>
                   ) : (
-                    <p className="empty-state">No JS functions extracted for this filter.</p>
+                    <p className="empty-state">No JS functions matched this filter. Try a function name, source-file name, or behavior tag; clear the filter to see all extracted functions.</p>
                   )}
                 </div>
+              ) : null}
+              {view === "architecture" ? (
+                <section className="architecture-map" aria-label="Route, resource, endpoint, component and finding evidence map">
+                  <p className="panel-note">Relationships are derived from captured crawl evidence. Inferred endpoints and recovered source-map files are labelled accordingly.</p>
+                  <div className="endpoint-controls"><label>Evidence type <select aria-label="Architecture map evidence type" value={architectureKind} onChange={(event) => setArchitectureKind(event.target.value)}><option value="all">All types</option>{["route", "resource", "endpoint", "component", "finding", "technology", "source"].map((kind) => <option key={kind} value={kind}>{kind}</option>)}</select></label><label>Confidence <select aria-label="Architecture map confidence" value={architectureConfidence} onChange={(event) => setArchitectureConfidence(event.target.value)}><option value="all">All confidence</option>{CONFIDENCES.map((confidence) => <option key={confidence} value={confidence}>{confidence}</option>)}</select></label><button type="button" className="button button-secondary" onClick={() => downloadFile(`mapper-architecture-${session?.sessionId ?? "current"}.json`, [JSON.stringify(visibleArchitecture, null, 2)], "application/json")}>Export map JSON</button><button type="button" className="button button-secondary" onClick={() => { const ids = new Map(visibleArchitecture.nodes.map((node, i) => [node.id, `n${i}`])); const lines = ["flowchart LR", ...visibleArchitecture.nodes.map((node) => `  ${ids.get(node.id)}[\"${node.title.replace(/[\"\\]/g, "_")} · ${node.confidence}\"]`), ...visibleArchitecture.edges.map((edge) => `  ${ids.get(edge.from)} --> ${ids.get(edge.to)}`)]; downloadFile(`mapper-architecture-${session?.sessionId ?? "current"}.mmd`, [`${lines.join("\n")}\n`], "text/plain"); }}>Export Mermaid</button></div>
+                  {visibleArchitecture.nodes.length === 0 ? <p className="empty-state">No evidence records match these filters for this session.</p> : (
+                    <div className="architecture-columns">
+                      {(["route", "resource", "endpoint", "component", "finding", "technology", "source"] as const).map((kind) => {
+                        const records = visibleArchitecture.nodes.filter((record) => record.kind === kind);
+                        return <section className="page-component-card" key={kind}><h3>{kind[0].toUpperCase() + kind.slice(1)} ({records.length})</h3>
+                          {records.slice(0, 80).map((record) => <article className="architecture-node" key={record.id}><strong>{record.title}</strong><p className="panel-note">{record.confidence} · {record.source ?? "source unavailable"}</p>{record.detail ? <p className="panel-note">{record.detail}</p> : null}</article>)}
+                          {records.length > 80 ? <p className="panel-note">Showing 80 of {records.length}; exports include all matching records.</p> : null}
+                        </section>;
+                      })}
+                    </div>
+                  )}
+                  <p className="panel-note">{visibleArchitecture.edges.length} evidence-linked relationships shown. Edges are emitted only when both source and target records are present.</p>
+                  {visibleArchitecture.edges.length > 0 ? <section className="architecture-links"><h3>Relationships</h3><ul className="result-list">{visibleArchitecture.edges.slice(0, 150).map((edge) => { const from = visibleArchitecture.nodes.find((node) => node.id === edge.from); const to = visibleArchitecture.nodes.find((node) => node.id === edge.to); return <li key={`${edge.from}->${edge.to}`}><strong>{from?.title ?? edge.from}</strong> → <strong>{to?.title ?? edge.to}</strong> <span className="kind-badge">{edge.kind}</span> <span className={`confidence-badge confidence-${edge.confidence}`}>{edge.confidence}</span></li>; })}</ul>{visibleArchitecture.edges.length > 150 ? <p className="panel-note">Showing 150 of {visibleArchitecture.edges.length} relationships. JSON/Mermaid exports include every match.</p> : null}</section> : null}
+                </section>
               ) : null}
             </div>
 

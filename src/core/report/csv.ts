@@ -14,6 +14,8 @@ export const CSV_HEADER: readonly string[] = [
   "authorization_reference",
   "session_started_at",
   "session_status",
+  "role_profile",
+  "parent_session_id",
   "local_scope",
   "local_scope_reason",
   "local_scope_enabled_at",
@@ -23,6 +25,12 @@ export const CSV_HEADER: readonly string[] = [
   "route_count",
   "resource_count",
   "finding_count",
+  "capture_attempted",
+  "capture_fetched",
+  "capture_failed",
+  "capture_skipped",
+  "capture_capped",
+  "capture_cancelled",
 ];
 
 export function escapeCsvCell(value: string | null | undefined): string {
@@ -44,6 +52,8 @@ export function renderCsvReport(input: ReportInput): string {
     input.target.authorizationReference ?? "",
     input.session.startedAt,
     input.session.status ?? "",
+    input.session.roleProfileName ?? "",
+    input.session.parentSessionId ?? "",
     scope.enabled ? "yes" : "no",
     scope.enabled ? (input.scope.reason ?? "") : "",
     scope.enabled ? (input.scope.enabledAt ?? "") : "",
@@ -53,6 +63,12 @@ export function renderCsvReport(input: ReportInput): string {
     String(input.artifacts?.routes.length ?? 0),
     String(input.artifacts?.resources.length ?? 0),
     String(input.artifacts?.findings.length ?? 0),
+    String(input.coverage?.attempted ?? ""),
+    String(input.coverage?.fetched ?? ""),
+    String(input.coverage?.failed ?? ""),
+    String(input.coverage?.skipped ?? ""),
+    String(input.coverage?.capped ?? ""),
+    input.coverage ? String(input.coverage.cancelled) : "",
   ];
 
   return `${CSV_HEADER.join(",")}\r\n${row.map(escapeCsvCell).join(",")}\r\n`;

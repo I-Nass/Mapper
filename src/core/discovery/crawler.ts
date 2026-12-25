@@ -63,6 +63,16 @@ export interface CrawlProgress {
   resourcesFound: number;
 }
 
+export interface CaptureCoverage {
+  attempted: number;
+  fetched: number;
+  failed: number;
+  skipped: number;
+  capped: number;
+  cancelled: boolean;
+  reasons: string[];
+}
+
 export interface DiscoveredResource {
   url: string;
   kind: "html" | "css" | "js" | "image" | "font" | "manifest" | "sourcemap" | "other";
@@ -153,6 +163,7 @@ export interface CrawlAnomaly {
 }
 
 export interface CrawlResult {
+  coverage?: CaptureCoverage;
   pages: Array<{
     url: string;
     status: number;
@@ -1110,6 +1121,19 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const rendering = Object.fromEntries(renderingRoutes);
 
   return {
+    coverage: {
+      attempted: pages.length + errors.length,
+      fetched: pages.length,
+      failed: errors.length,
+      skipped: 0,
+      capped: !cancelled && queue.length > 0 ? queue.length : 0,
+      cancelled,
+      reasons: [
+        ...(errors.length > 0 ? [`${errors.length} fetches failed or were blocked`] : []),
+        ...(!cancelled && queue.length > 0 ? [`Page limit reached; ${queue.length} queued URLs were not fetched`] : []),
+        ...(cancelled && queue.length > 0 ? [`Crawl cancelled; ${queue.length} queued URLs remain`] : []),
+      ],
+    },
     pages,
     routes: [...routes.values()],
     resources: [...resourceUrls.values()],

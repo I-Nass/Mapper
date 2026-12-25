@@ -609,6 +609,19 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
   const rendering = Object.fromEntries(renderingRoutes);
 
   return {
+    coverage: {
+      attempted: pages.length + errors.length,
+      fetched: pages.length,
+      failed: errors.length,
+      skipped: 0,
+      capped: !cancelled && queue.length > 0 ? queue.length : 0,
+      cancelled,
+      reasons: [
+        ...(errors.length ? [`${errors.length} fetches failed or were blocked`] : []),
+        ...(!cancelled && queue.length > 0 ? [`Page limit reached; ${queue.length} queued URLs were not fetched`] : []),
+        ...(cancelled && queue.length > 0 ? [`Crawl cancelled; ${queue.length} queued URLs remain`] : []),
+      ],
+    },
     pages,
     routes: [...routes.values()],
     resources: [...resources.values()],

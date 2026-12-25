@@ -10,6 +10,7 @@ import {
 import { ScopeChip } from "../components/ScopeChip.tsx";
 import { downloadFile } from "../download.ts";
 import type { SessionView } from "../session.ts";
+import { buildEvidenceIndex } from "../../core/evidence/index.ts";
 
 interface EndpointsProps {
   session: SessionView | null;
@@ -37,6 +38,7 @@ export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: 
 
   const endpoints = crawl?.endpoints ?? [];
   const sourceMaps = crawl?.sourceMaps ?? [];
+  const evidenceIndex = useMemo(() => crawl ? buildEvidenceIndex(crawl) : [], [crawl]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -187,6 +189,7 @@ export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: 
                   <strong className="cell-url">{item.url}</strong>
                   <p className="panel-note">
                     Evidence: {item.evidence} · Source: <span className="cell-url">{item.sourceUrl}</span>
+                  {" · Evidence record: "}<code>{evidenceIndex.find((record) => record.kind === "endpoint" && record.title === `${item.method} ${item.url}`)?.id ?? "not indexed"}</code>
                   </p>
                 </li>
               ))}

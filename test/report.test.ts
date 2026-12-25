@@ -18,6 +18,7 @@ import {
   renderCsvReport,
   renderHtmlReport,
   renderJsonReport,
+  renderMarkdownReport,
   renderPdfReport,
   type ReportInput,
 } from "../src/core/report/index.ts";
@@ -200,6 +201,15 @@ test("CSV cells with a comma, a quote or a formula character stay safe", () => {
   assert.equal(escapeCsvCell('say "hello"'), '"say ""hello"""');
   assert.equal(escapeCsvCell("=1+1"), "'=1+1");
   assert.equal(escapeCsvCell(null), "");
+});
+
+test("capture coverage is carried into structured and human-readable reports", () => {
+  const input = { ...publicReport(), coverage: { attempted: 9, fetched: 6, failed: 1, skipped: 0, capped: 2, cancelled: false, reasons: ["Page limit reached; 2 queued URLs were not fetched"] } };
+  assert.equal(buildJsonReport(input, GENERATED).coverage?.fetched, 6);
+  assert.match(renderHtmlReport(input, GENERATED), /Capture coverage/);
+  assert.match(renderMarkdownReport(input), /6 fetched \/ 9 attempted/);
+  const values = parseCsvLine(renderCsvReport(input).trimEnd().split("\r\n")[1]);
+  assert.equal(values[CSV_HEADER.indexOf("capture_capped")], "2");
 });
 
 test("the PDF export starts with a PDF header and holds the banner", () => {

@@ -1,9 +1,9 @@
 /**
  * Session to report adapter (Section 25.7, Phase 5).
  *
- * The renderer keeps the scope values of each session. The decision rows come
- * from the session evidence table, which the database layer fills in a later
- * phase. Until then the report states that no decision is recorded.
+ * Session reports use the stored database decisions and artifacts when they
+ * have loaded. Technology detections and visual reconstruction previews are
+ * not yet persisted as report artifacts, so those collections remain empty.
  */
 
 import type { ReportArtifacts, ReportInput } from "../core/report/index.ts";
@@ -17,6 +17,8 @@ export function reportInputFromSession(session: SessionView): ReportInput {
       sessionId: session.sessionId,
       status: "recorded",
       startedAt: session.startedAt,
+      roleProfileName: session.roleProfileName ?? null,
+      parentSessionId: session.parentSessionId ?? null,
     },
     scope: {
       enabled: session.localScopeEnabled,
@@ -25,6 +27,7 @@ export function reportInputFromSession(session: SessionView): ReportInput {
       policyVersion: session.policyVersion,
     },
     decisions: [],
+    ...(session.captureCoverage ? { coverage: session.captureCoverage } : {}),
   };
 }
 

@@ -1606,7 +1606,9 @@ A reconstruction must not be considered successful merely because it resembles a
 
 ---
 
-# 18. Development Roadmap
+# 18. Original Development Roadmap (historical plan)
+
+This is the original phase plan, not a statement that the listed features are still unimplemented. See Section 25.11 and the current v0.5.1 implementation notes for shipped behavior. Roadmap items should be moved here only after confirming they are not already present in the current code.
 
 ## Phase 1: Foundation
 
@@ -1712,7 +1714,7 @@ Implement:
 
 ---
 
-# 19. Minimum Viable Product
+# 19. Original Minimum Viable Product (historical baseline)
 
 The initial MVP should prioritize the features that prove Mapper's central concept.
 
@@ -1767,9 +1769,9 @@ These limitations must be reflected in reports and reconstruction confidence.
 
 ---
 
-# 21. Future Development Opportunities
+# 21. Future Development Opportunities (reviewed against v0.5.1)
 
-Potential future additions include:
+The list below is a planning inventory. Some foundations now exist in the UI; the remaining work is explicitly marked:
 
 ### A. Advanced component recognition
 
@@ -1777,7 +1779,7 @@ Improve identification of reusable components across multiple pages.
 
 ### B. Application dependency graph
 
-Visualize how routes, scripts, stylesheets, assets and components depend on one another.
+The current Structure architecture map provides an evidence-indexed route, resource, endpoint, component, finding, technology, and source view. More complete, verified dependency edges and scalable graph layout remain future work.
 
 ### C. Multi-target comparison
 
@@ -1785,7 +1787,7 @@ Compare the publicly observable architecture of multiple authorized applications
 
 ### D. Design system extraction
 
-Identify recurring colours, typography, spacing, buttons, cards and layout conventions.
+The Design tab already extracts layout regions and token candidates and exports CSS, Tailwind, and JSON. Better deduplication, provenance, and confidence remain future work.
 
 ### E. Advanced responsive reconstruction
 
@@ -1793,7 +1795,7 @@ Improve mobile and tablet layout approximations.
 
 ### F. Change detection
 
-Identify structural changes between scheduled or manually initiated authorized assessments.
+Manual session snapshots and comparisons exist. Scheduled monitoring and richer change classification remain future work.
 
 ### G. Advanced framework support
 
@@ -2232,7 +2234,7 @@ Phase 4 adds:
 - A Scan History column for the switch state, the reason and the policy version.
 - Keyboard access: the dialog takes focus, Escape cancels and every control has a label. The chip and the table state the value in words, so colour is not the only signal.
 
-Phase 4 keeps the session view in the renderer. The database write over IPC arrives with Phase 5 reporting. The interface rules are in `src/ui/scopeForm.ts` and `src/ui/session.ts`, so the tests run without a browser.
+Phase 4 keeps the session view in the renderer. Database persistence is wired through the renderer's PGlite layer in `src/ui/data.ts`; the following reporting phase also reads stored decisions and artifacts. The interface rules are in `src/ui/scopeForm.ts` and `src/ui/session.ts`.
 
 The commands are `npm run dev` for the browser view, `npm run build` for the built files, `npm run typecheck` for the types and `npm run desktop` for Electron after the build.
 
@@ -2261,7 +2263,7 @@ Phase 5 adds:
 - A `scope` object in the JSON export.
 - A `local_scope` column in the CSV export.
 - A scope comparison of two sessions of the same target, with a row for each value and a message when the switch state changes.
-- A Reports tab with a preview, four export buttons and the comparison view.
+- A Reports tab with a preview, six export formats, report profiles, and comparison views. Stored technology detections and reconstruction previews are not currently included in persisted report artifacts.
 
 The PDF writer is part of Mapper, so the build needs no extra package. It uses the two standard Helvetica fonts and A4 pages. It writes ASCII text only, and it replaces a character that the standard fonts cannot show with a question mark.
 

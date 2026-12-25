@@ -26,7 +26,13 @@ export function renderPdfReport(input: ReportInput, now: Date = new Date()): Uin
   lines.push({ text: `Target ${input.target.url}`, size: 11 });
   lines.push({ text: `Session started ${input.session.startedAt}`, size: 11 });
   lines.push({ text: `Status ${input.session.status ?? "recorded"}`, size: 11 });
+  if (input.session.roleProfileName) lines.push({ text: `Role sub-scan ${input.session.roleProfileName}; parent ${input.session.parentSessionId ?? "not recorded"}`, size: 10 });
   lines.push({ text: `Report generated ${generatedAt}`, size: 11 });
+  if (input.coverage) {
+    lines.push({ text: "Capture coverage", size: 14, bold: true, spaceBefore: 18 });
+    lines.push({ text: `Attempted ${input.coverage.attempted}; fetched ${input.coverage.fetched}; failed or blocked ${input.coverage.failed}; skipped ${input.coverage.skipped}; capped ${input.coverage.capped}; cancelled ${input.coverage.cancelled ? "yes" : "no"}.`, size: 10 });
+    for (const reason of input.coverage.reasons) lines.push({ text: reason, size: 10 });
+  }
 
   lines.push({ text: "Assessment scope", size: 14, bold: true, spaceBefore: 18 });
   for (const row of scope.rows) {

@@ -113,6 +113,7 @@ export function renderHtmlReport(input: ReportInput, now: Date = new Date()): st
       <h1>Mapper assessment report</h1>
       <p class="meta">Target ${escapeHtml(input.target.url)}</p>
       <p class="meta">Session started ${escapeHtml(input.session.startedAt)}. Status ${escapeHtml(input.session.status ?? "recorded")}. Report generated ${escapeHtml(generatedAt)}.</p>
+      ${input.session.roleProfileName ? `<p class="meta">Role-focused child session: ${escapeHtml(input.session.roleProfileName)}. Parent session: ${escapeHtml(input.session.parentSessionId ?? "not recorded")}.</p>` : ""}
     </header>
 
 ${banner}    <section id="scope">
@@ -124,6 +125,8 @@ ${scopeRows}
         </tbody>
       </table>
     </section>
+
+${input.coverage ? `    <section id="coverage"><h2>Capture coverage</h2><p>Attempted ${input.coverage.attempted}; fetched ${input.coverage.fetched}; failed/blocked ${input.coverage.failed}; skipped ${input.coverage.skipped}; capped ${input.coverage.capped}; ${input.coverage.cancelled ? "cancelled with partial results" : "not cancelled"}.</p>${input.coverage.reasons.map((reason) => `<p>${escapeHtml(reason)}</p>`).join("")}</section>` : ""}
 
     <section id="blocked">
       <h2>Blocked addresses</h2>
