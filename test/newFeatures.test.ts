@@ -453,3 +453,103 @@ test("resolveVisualRouteUrl produces full copyable URL for the selected route", 
   );
   assert.equal(resolveVisualRouteUrl(null, "https://youtube.com"), null);
 });
+
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { analyseVulnerabilityIndicators } from "../src/core/analysis/vulnIndicators.ts";
+import { correlateWhiteboxSource } from "../src/core/analysis/whiteboxCorrelate.ts";
+import { exportEndpointsBruno, exportEndpointsPostman } from "../src/core/discovery/exportEndpoints.ts";
+
+test("analyseVulnerabilityIndicators detects client-side and server-side surface indicators", () => {
+  const jwt =
+    "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIxMjMiLCJyb2xlIjoiYWRtaW4ifQ.sig";
+  const indicators = analyseVulnerabilityIndicators({
+    targetUrl: "https://app.example.com",
+    resources: [
+      { url: "https://app.example.com/app.js", kind: "js" },
+      { url: "https://app.example.com/index.html", kind: "html" },
+    ],
+    bodies: {
+      "https://app.example.com/app.js": [
+        `el.innerHTML = userInput;`,
+        `window.addEventListener("message", (e) => { doThing(e.data); });`,
+        `window.location.href = params.redirect;`,
+        `localStorage.setItem("authToken", tok);`,
+        `const u = "https://auth.example.com/oauth2/authorize?response_type=token&client_id=1";`,
+        `const t = "${jwt}";`,
+        `const cdn = "https://unpkg.com/pkg@latest/dist/index.js";`,
+        `const re = /(a+)+$/;`,
+      ].join("\n"),
+      "https://app.example.com/index.html": `<iframe sandbox="allow-scripts allow-same-origin" src="/frame"></iframe><form method="POST" action="/profile"><input name="email"></form>`,
+    },
+    endpoints: [
+      { url: "/api/users/:id", method: "GET", kind: "api", sourceUrl: "https://app.example.com/app.js", evidence: "fetch" },
+      { url: "/api/admin/export", method: "POST", kind: "api", sourceUrl: "https://app.example.com/app.js", evidence: "fetch" },
+      { url: "/proxy?url=https://a.com", method: "GET", kind: "api", sourceUrl: "https://app.example.com/app.js", evidence: "fetch" },
+      { url: "ws://app.example.com/live", method: "WS", kind: "websocket", sourceUrl: "https://app.example.com/app.js", evidence: "ws" },
+    ],
+    headers: { "x-powered-by": "PHP/7.4.3" },
+  });
+
+  const categories = new Set(indicators.map((i) => i.category));
+  assert.ok(categories.has("dom-xss"));
+  assert.ok(categories.has("postmessage"));
+  assert.ok(categories.has("open-redirect"));
+  assert.ok(categories.has("token-storage"));
+  assert.ok(categories.has("oauth-oidc"));
+  assert.ok(categories.has("jwt-claims"));
+  assert.ok(categories.has("iframe-sandbox"));
+  assert.ok(categories.has("csrf"));
+  assert.ok(categories.has("supply-chain"));
+  assert.ok(categories.has("redos-parsing"));
+  assert.ok(categories.has("idor-bola"));
+  assert.ok(categories.has("bfla"));
+  assert.ok(categories.has("ssrf-surface"));
+  assert.ok(categories.has("websocket-realtime"));
+  assert.ok(categories.has("stack-exposure"));
+});
+
+test("exportEndpointsPostman and exportEndpointsBruno produce valid collections with verification notes", () => {
+  const eps = [
+    { url: "/api/users/:id", method: "GET", kind: "api" as const, sourceUrl: "https://example.com/app.js", evidence: "fetch" },
+  ];
+  const inds = analyseVulnerabilityIndicators({
+    targetUrl: "https://example.com",
+    resources: [],
+    bodies: {},
+    endpoints: eps,
+  });
+
+  const postman = JSON.parse(exportEndpointsPostman("https://example.com", eps, inds)) as {
+    info: { schema: string };
+    item: Array<{ name: string; item: Array<{ request: { description: string } }> }>;
+  };
+  assert.ok(postman.info.schema.includes("v2.1.0"));
+  assert.ok(postman.item[0].item[0].request.description.includes("CWE-639"));
+
+  const bruno = JSON.parse(exportEndpointsBruno("https://example.com", eps, inds)) as {
+    version: string;
+    items: Array<{ request: { docs: string } }>;
+  };
+  assert.equal(bruno.version, "1");
+  assert.ok(bruno.items[0].request.docs.includes("CWE-639"));
+});
+
+test("correlateWhiteboxSource maps endpoints to local backend files and flags static issues", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mapper-wb-"));
+  try {
+    writeFileSync(
+      join(dir, "routes.php"),
+      `<?php\n// /api/users\n$sql = "SELECT * FROM users WHERE id = $id";\n$data = file_get_contents($_GET['file']);\n`,
+    );
+    const res = correlateWhiteboxSource(dir, ["/api/users"]);
+    assert.equal(res.filesScanned, 1);
+    assert.equal(res.correlatedRoutes.length, 1);
+    assert.equal(res.correlatedRoutes[0].hasAuthGuard, false);
+    assert.ok(res.staticFindings.some((f) => f.cwe === "CWE-89"));
+    assert.ok(res.staticFindings.some((f) => f.cwe === "CWE-22"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

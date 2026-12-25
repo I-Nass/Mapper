@@ -396,6 +396,20 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
           <p className="empty-state">Select two stored sessions to compare.</p>
         ) : (
           <div className="change-grid">
+            {(() => {
+              const privilegedAdded = [...diff.addedRoutes, ...diff.removedRoutes].filter((r) =>
+                /\/(?:admin|staff|internal|debug|manage|users\/\d+|users\/:id)/i.test(r),
+              );
+              return privilegedAdded.length > 0 ? (
+                <div className="scope-banner" role="status" style={{ gridColumn: "1 / -1" }}>
+                  <strong>Role / Privilege Surface Difference Detected</strong>
+                  <p>
+                    Privileged route(s) changed between sessions: <code>{privilegedAdded.join(", ")}</code>. Verify
+                    server-side role access controls.
+                  </p>
+                </div>
+              ) : null;
+            })()}
             {(
               [
                 ["Routes", diff.addedRoutes, diff.removedRoutes],

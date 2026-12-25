@@ -18,6 +18,7 @@ import {
 import { isPlaywrightAvailable, renderGuarded, type LoginFlowProfile } from "../net/playwrightAdapter.ts";
 import { inspectTls, type TlsInspection } from "../net/tlsInspect.ts";
 import { analyseExposure } from "../exposure/detect.ts";
+import { analyseVulnerabilityIndicators, type VulnerabilityIndicator } from "../analysis/vulnIndicators.ts";
 import {
   classifyRendering,
   summariseRendering,
@@ -192,6 +193,8 @@ export interface CrawlResult {
   wafDetected?: string | null;
   /** Remaining frontier queue when a crawl is cancelled (enables resume). */
   remainingQueue?: Array<{ url: string; depth: number; parentPath: string | null }>;
+  /** Passive vulnerability & susceptibility indicators (observed client-side vs. inferred server-side). */
+  indicators?: VulnerabilityIndicator[];
   /** True when the crawl was cancelled before finishing the queue. */
   cancelled?: boolean;
 }
@@ -990,6 +993,17 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     headers,
   });
 
+  const indicators = analyseVulnerabilityIndicators({
+    targetUrl: start,
+    resources: [...resourceUrls.values()],
+    bodies: exposureBodies,
+    endpoints,
+    routes: [...routes.values()],
+    headers,
+    realtimeEvents,
+    graphqlOperations,
+  });
+
   const rendering = Object.fromEntries(renderingRoutes);
 
   return {
@@ -1017,6 +1031,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     tls: tlsInfo,
     wafDetected,
     remainingQueue: cancelled && queue.length > 0 ? queue : undefined,
+    indicators: indicators.length > 0 ? indicators : undefined,
     screenshots: Object.keys(screenshots).length > 0 ? screenshots : undefined,
     staticBodies: Object.keys(staticBodies).length > 0 ? staticBodies : undefined,
     ...(cancelled ? { cancelled: true } : {}),

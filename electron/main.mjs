@@ -216,6 +216,10 @@ ipcMain.handle("mapper:capture-auth", (_event, payload) =>
   runCli(coreScript("net", "authCaptureCli.ts"), payload),
 );
 
+ipcMain.handle("mapper:whitebox-correlate", (_event, payload) =>
+  runCli(coreScript("analysis", "whiteboxCli.ts"), payload),
+);
+
 ipcMain.handle("mapper:preview-lock", (_event, on) => {
   previewNetworkLock = on === true;
   return previewNetworkLock;

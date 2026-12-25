@@ -10,6 +10,8 @@ export interface RoleComparison {
   onlyInA: { routes: string[]; endpoints: string[]; findings: string[] };
   onlyInB: { routes: string[]; endpoints: string[]; findings: string[] };
   sharedRoutes: string[];
+  /** Routes/endpoints present in both roles that match privileged patterns (e.g. /admin, /internal, :id). */
+  privilegedOverlap: string[];
 }
 
 function diffSets(a: readonly string[], b: readonly string[]): { onlyA: string[]; onlyB: string[]; shared: string[] } {
@@ -41,11 +43,15 @@ export function compareRoleSessions(
     crawlB.findings.map((f) => f.title),
   );
 
+  const privilegedPattern = /\/(?:admin|staff|internal|debug|manage|settings|users\/\d+|users\/:id)/i;
+  const privilegedOverlap = [...routes.shared, ...endpoints.shared].filter((item) => privilegedPattern.test(item));
+
   return {
     labelA,
     labelB,
     onlyInA: { routes: routes.onlyA, endpoints: endpoints.onlyA, findings: findings.onlyA },
     onlyInB: { routes: routes.onlyB, endpoints: endpoints.onlyB, findings: findings.onlyB },
     sharedRoutes: routes.shared,
+    privilegedOverlap,
   };
 }

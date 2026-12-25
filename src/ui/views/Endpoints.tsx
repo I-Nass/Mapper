@@ -1,7 +1,12 @@
 import { useMemo, useState } from "react";
 
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
-import { exportEndpointsBurpZap, exportEndpointsOpenApi } from "../../core/discovery/exportEndpoints.ts";
+import {
+  exportEndpointsBruno,
+  exportEndpointsBurpZap,
+  exportEndpointsOpenApi,
+  exportEndpointsPostman,
+} from "../../core/discovery/exportEndpoints.ts";
 import { ScopeChip } from "../components/ScopeChip.tsx";
 import { downloadFile } from "../download.ts";
 import type { SessionView } from "../session.ts";
@@ -132,6 +137,34 @@ export function Endpoints({ session, crawl, scanning = false }: EndpointsProps) 
             }
           >
             Export Burp/ZAP list
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              downloadFile(
+                "mapper-endpoints.postman_collection.json",
+                [exportEndpointsPostman(session.targetUrl, filtered, crawl?.indicators ?? [])],
+                "application/json",
+              )
+            }
+          >
+            Export Postman v2.1
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              downloadFile(
+                "mapper-endpoints.bruno.json",
+                [exportEndpointsBruno(session.targetUrl, filtered, crawl?.indicators ?? [])],
+                "application/json",
+              )
+            }
+          >
+            Export Bruno
           </button>
         </div>
       </div>

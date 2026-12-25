@@ -13,5 +13,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
   fetchRoute: (payload) => ipcRenderer.invoke("mapper:fetch-route", payload),
   saveArtifacts: (payload) => ipcRenderer.invoke("mapper:save-artifacts", payload),
   captureAuth: (payload) => ipcRenderer.invoke("mapper:capture-auth", payload),
+  whiteboxCorrelate: (payload) => ipcRenderer.invoke("mapper:whitebox-correlate", payload),
   setPreviewNetworkLock: (on) => ipcRenderer.invoke("mapper:preview-lock", on),
 });

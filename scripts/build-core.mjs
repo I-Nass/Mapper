@@ -13,6 +13,7 @@ const entryPoints = {
   routeCli: "src/core/visual/routeCli.ts",
   saveArtifactsCli: "src/core/db/saveArtifactsCli.ts",
   authCaptureCli: "src/core/net/authCaptureCli.ts",
+  whiteboxCli: "src/core/analysis/whiteboxCli.ts",
 };
 
 mkdirSync("dist-core", { recursive: true });

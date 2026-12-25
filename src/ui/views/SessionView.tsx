@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 
+import { analyseVulnerabilityIndicators, type VulnerabilityIndicator } from "../../core/analysis/vulnIndicators.ts";
+import type { WhiteboxCorrelationResult } from "../../core/analysis/whiteboxCorrelate.ts";
 import { analyseExposure } from "../../core/exposure/detect.ts";
 import { analyseCsp, gradeSecurityHeaders } from "../../core/exposure/posture.ts";
 import {
@@ -404,6 +406,33 @@ function FindingsBody({
   const [customRules, setCustomRules] = useState<CustomRegexRule[]>([]);
   const [suppressPattern, setSuppressPattern] = useState("");
   const [suppressions, setSuppressions] = useState<SuppressionRule[]>([]);
+  const [indicatorConfidence, setIndicatorConfidence] = useState<"all" | "observed" | "inferred">("all");
+  const [whiteboxDir, setWhiteboxDir] = useState("");
+  const [whiteboxResult, setWhiteboxResult] = useState<WhiteboxCorrelationResult | null>(null);
+  const [whiteboxError, setWhiteboxError] = useState<string | null>(null);
+
+  const indicators: VulnerabilityIndicator[] = useMemo(() => {
+    if (crawl?.indicators && crawl.indicators.length > 0) return crawl.indicators;
+    if (crawl === null && result === null) return [];
+    return analyseVulnerabilityIndicators({
+      targetUrl: session.targetUrl,
+      resources: (crawl?.resources ?? result?.resources ?? []).map((r) => ({ url: r.url, kind: r.kind })),
+      bodies: crawl?.bodies ?? (result ? { [result.finalUrl]: result.html } : {}),
+      endpoints: crawl?.endpoints,
+      routes: crawl?.routes,
+      headers: crawl?.responseHeaders,
+      realtimeEvents: crawl?.realtimeEvents,
+      graphqlOperations: crawl?.graphqlOperations,
+    });
+  }, [crawl, result, session.targetUrl]);
+
+  const filteredIndicators = useMemo(
+    () =>
+      indicators.filter((ind) =>
+        indicatorConfidence === "all" ? true : ind.confidence === indicatorConfidence,
+      ),
+    [indicators, indicatorConfidence],
+  );
 
   const headerGrade = useMemo(
     () => (crawl?.responseHeaders ? gradeSecurityHeaders(crawl.responseHeaders) : null),
@@ -690,6 +719,132 @@ function FindingsBody({
           </ul>
         </>
       ) : null}
+
+      <section style={{ marginTop: "1.5rem" }} aria-labelledby="vuln-indicators-title">
+        <h2 id="vuln-indicators-title">Vulnerability &amp; Susceptibility Indicators ({filteredIndicators.length})</h2>
+        <p className="panel-note">
+          Passive static analysis over fetched client code, endpoints, and headers. <strong>Observed</strong> items are
+          directly visible client-side patterns; <strong>inferred</strong> items are server-side surface leads requiring
+          authorized verification.
+        </p>
+        <div className="view-toggle" role="group" aria-label="Filter indicators by confidence">
+          {(["all", "observed", "inferred"] as const).map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={`button ${indicatorConfidence === c ? "button-primary" : "button-secondary"}`}
+              aria-pressed={indicatorConfidence === c}
+              onClick={() => setIndicatorConfidence(c)}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+        {filteredIndicators.length === 0 ? (
+          <p className="panel-note">No matching vulnerability indicators for this filter.</p>
+        ) : (
+          <ul className="result-list">
+            {filteredIndicators.map((ind) => (
+              <li key={ind.id}>
+                <span className={`severity-badge severity-${ind.severity}`}>{ind.severity}</span>{" "}
+                <span className={`confidence-badge confidence-${ind.confidence}`}>{ind.confidence}</span>{" "}
+                <span className="kind-badge">{ind.cwe}</span> <strong>{ind.title}</strong>
+                <p className="panel-note">{ind.detail}</p>
+                {ind.sourceUrl ? (
+                  <p className="panel-note">
+                    Location: <span className="cell-url">{ind.sourceUrl}</span>
+                    {ind.line ? ` · line ${ind.line}${ind.column ? `, col ${ind.column}` : ""}` : ""}
+                  </p>
+                ) : null}
+                <p className="panel-note">
+                  Evidence: <code>{ind.evidence}</code>
+                </p>
+                <p className="panel-note">
+                  <strong>Verify / Remediate:</strong> {ind.remediation}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <details className="advanced-section">
+        <summary>Optional Local White-Box Source Correlator (Desktop App)</summary>
+        <p className="panel-note">
+          Point Mapper at an authorized local backend repository (PHP, Node/TS, Python, C#, Go, Ruby) to correlate
+          discovered frontend endpoints with backend route handlers and auth middleware.
+        </p>
+        <div className="endpoint-controls">
+          <input
+            type="text"
+            className="endpoint-search"
+            aria-label="Local backend repository path"
+            placeholder="C:\path\to\backend-repo"
+            value={whiteboxDir}
+            onChange={(e) => setWhiteboxDir(e.target.value)}
+          />
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => {
+              if (whiteboxDir.trim() === "") return;
+              const api = (
+                window as unknown as {
+                  electronAPI?: { whiteboxCorrelate?: (payload: unknown) => Promise<WhiteboxCorrelationResult> };
+                }
+              ).electronAPI;
+              if (!api?.whiteboxCorrelate) {
+                setWhiteboxError("Local white-box correlation is available in the Electron desktop app.");
+                return;
+              }
+              setWhiteboxError(null);
+              const endpoints = [
+                ...(crawl?.endpoints ?? []).map((e) => e.url),
+                ...(crawl?.routes ?? []).map((r) => r.path),
+              ];
+              void api
+                .whiteboxCorrelate({ rootDir: whiteboxDir.trim(), endpoints })
+                .then((res) => setWhiteboxResult(res))
+                .catch((err) => setWhiteboxError(err instanceof Error ? err.message : String(err)));
+            }}
+          >
+            Correlate local repo
+          </button>
+        </div>
+        {whiteboxError ? <p className="panel-note">{whiteboxError}</p> : null}
+        {whiteboxResult ? (
+          <div>
+            <p className="panel-note">
+              Scanned {whiteboxResult.filesScanned} file(s) · {whiteboxResult.correlatedRoutes.length} route match(es) ·{" "}
+              {whiteboxResult.staticFindings.length} backend static finding(s).
+            </p>
+            {whiteboxResult.correlatedRoutes.length > 0 ? (
+              <ul className="result-list">
+                {whiteboxResult.correlatedRoutes.slice(0, 40).map((m, i) => (
+                  <li key={`wb-r-${i}`}>
+                    <strong>{m.endpoint}</strong> → <code>{m.file}:{m.line}</code>{" "}
+                    <span className={`severity-badge severity-${m.hasAuthGuard ? "info" : "medium"}`}>
+                      {m.hasAuthGuard ? "auth guard seen" : "no auth guard near route"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {whiteboxResult.staticFindings.length > 0 ? (
+              <ul className="result-list">
+                {whiteboxResult.staticFindings.slice(0, 40).map((f, i) => (
+                  <li key={`wb-f-${i}`}>
+                    <span className={`severity-badge severity-${f.severity}`}>{f.severity}</span>{" "}
+                    <span className="kind-badge">{f.cwe}</span> <strong>{f.title}</strong> —{" "}
+                    <code>{f.file}:{f.line}</code>
+                    <p className="panel-note">{f.remediation}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+      </details>
     </>
   );
 }

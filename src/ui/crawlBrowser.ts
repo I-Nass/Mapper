@@ -9,6 +9,7 @@
  */
 
 import { analyseExposure } from "../core/exposure/detect.ts";
+import { analyseVulnerabilityIndicators } from "../core/analysis/vulnIndicators.ts";
 import { parseCss } from "../core/discovery/parseCss.ts";
 import { extractApiEndpoints, type DiscoveredEndpoint } from "../core/discovery/parseEndpoints.ts";
 import { parseJs } from "../core/discovery/parseJs.ts";
@@ -568,6 +569,16 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
   }
 
   const findings = analyseExposure({ resources: [...resources.values()], bodies, headers });
+  const indicators = analyseVulnerabilityIndicators({
+    targetUrl: start,
+    resources: [...resources.values()],
+    bodies,
+    endpoints,
+    routes: [...routes.values()],
+    headers,
+    realtimeEvents,
+    graphqlOperations,
+  });
   const rendering = Object.fromEntries(renderingRoutes);
 
   return {
@@ -577,6 +588,7 @@ export async function crawlInBrowser(startUrl: string, options: CrawlRunOptions)
     components: [...components.values()],
     relationships,
     findings,
+    indicators: indicators.length > 0 ? indicators : undefined,
     checks,
     blocked: [],
     errors,
