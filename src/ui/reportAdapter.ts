@@ -45,6 +45,20 @@ export function artifactsFromStored(stored: SessionArtifacts): ReportArtifacts {
       bytes: resource.bytes,
       sha256: resource.sha256,
     })),
+    endpoints: stored.endpoints.map((endpoint) => ({
+      url: endpoint.url,
+      method: endpoint.method,
+      kind: endpoint.kind,
+      sourceUrl: endpoint.sourceUrl,
+      evidence: endpoint.evidence,
+    })),
+    trackers: stored.trackers.map((tracker) => ({
+      name: tracker.name,
+      category: tracker.category,
+      sourceUrl: tracker.sourceUrl,
+      evidence: tracker.evidence,
+      line: tracker.line,
+    })),
     technologies: [],
     findings: stored.findings.map((finding) => ({
       category: finding.category,

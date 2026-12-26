@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { detectSourceLanguage, formatSource, type SourceLanguage } from "../../core/analysis/formatSource.ts";
+import { detectSourceLanguage, formatSourceWithParser, type SourceLanguage } from "../../core/analysis/formatSource.ts";
 import { CopyButton } from "./CopyButton.tsx";
 
 interface SourceContextDrawerProps {
@@ -51,16 +51,24 @@ export function SourceContextDrawer({
     setSearch("");
   }, [sourceUrl, isMinified]);
 
-  const formattedResult = useMemo(() => {
-    if (!body) return { text: null, error: null as string | null };
-    if (pretty) {
-      try {
-        return { text: formatSource(body, language), error: null as string | null };
-      } catch (error) {
-        return { text: body.slice(0, 60_000), error: error instanceof Error ? error.message : String(error) };
-      }
+  const [formattedResult, setFormattedResult] = useState<{ text: string | null; error: string | null }>({ text: null, error: null });
+  useEffect(() => {
+    let active = true;
+    if (!body) {
+      setFormattedResult({ text: null, error: null });
+      return () => { active = false; };
     }
-    return { text: body.slice(0, 60_000), error: null as string | null };
+    if (!pretty) {
+      setFormattedResult({ text: body.slice(0, 60_000), error: null });
+      return () => { active = false; };
+    }
+    setFormattedResult({ text: null, error: "Formatting captured source…" });
+    void formatSourceWithParser(body, language).then((result) => {
+      if (active) setFormattedResult({ text: result.text, error: result.notice });
+    }).catch((error: unknown) => {
+      if (active) setFormattedResult({ text: body.slice(0, 60_000), error: error instanceof Error ? error.message : String(error) });
+    });
+    return () => { active = false; };
   }, [body, pretty, language]);
   const displayText = formattedResult.text;
 

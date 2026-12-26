@@ -6,6 +6,8 @@
  */
 
 import type { CrawlResult } from "../discovery/crawler.ts";
+import type { DiscoveredEndpoint } from "../discovery/parseEndpoints.ts";
+import type { TrackerMatch } from "../discovery/parseJsAdvanced.ts";
 import type { Database } from "./migrate.ts";
 
 export interface StoredRoute {
@@ -54,6 +56,8 @@ export interface SessionArtifacts {
   resources: StoredResource[];
   components: StoredComponent[];
   findings: StoredFinding[];
+  endpoints: DiscoveredEndpoint[];
+  trackers: TrackerMatch[];
 }
 
 export interface SavedArtifacts {
@@ -63,6 +67,8 @@ export interface SavedArtifacts {
   relationships: number;
   findings: number;
   evidence: number;
+  endpoints: number;
+  trackers: number;
 }
 
 export async function saveArtifacts(
@@ -129,6 +135,24 @@ export async function saveArtifacts(
     );
   }
 
+  for (const endpoint of result.endpoints ?? []) {
+    await db.query(
+      `insert into discovered_endpoint (session_id, url, method, kind, source_url, evidence, parameters, request_body)
+       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)`,
+      [sessionId, endpoint.url, endpoint.method, endpoint.kind, endpoint.sourceUrl, endpoint.evidence,
+        JSON.stringify(endpoint.parameters ?? []), endpoint.requestBody === undefined ? null : JSON.stringify(endpoint.requestBody)],
+    );
+  }
+
+  for (const tracker of result.trackers ?? []) {
+    await db.query(
+      `insert into third_party_tracker (session_id, name, category, evidence, source_url, line, matched_text, context, confidence)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [sessionId, tracker.name, tracker.category, tracker.evidence, tracker.sourceUrl, tracker.line ?? null,
+        tracker.matchedText ?? null, tracker.context ?? null, tracker.confidence ?? null],
+    );
+  }
+
   return {
     routes: result.routes.length,
     resources: result.resources.length,
@@ -136,6 +160,8 @@ export async function saveArtifacts(
     relationships: result.relationships.length,
     findings: result.findings.length,
     evidence: 0,
+    endpoints: result.endpoints?.length ?? 0,
+    trackers: result.trackers?.length ?? 0,
   };
 }
 
@@ -160,12 +186,24 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
        order by case severity when 'high' then 4 when 'medium' then 3 when 'low' then 2 else 1 end desc, title asc`,
     [sessionId],
   );
+  const endpoints = await db.query<DiscoveredEndpoint>(
+    `select url, method, kind, source_url as "sourceUrl", evidence, parameters, request_body as "requestBody"
+       from discovered_endpoint where session_id = $1 order by kind asc, method asc, url asc`,
+    [sessionId],
+  );
+  const trackers = await db.query<TrackerMatch>(
+    `select name, category, evidence, source_url as "sourceUrl", line, matched_text as "matchedText", context, confidence
+       from third_party_tracker where session_id = $1 order by name asc, source_url asc`,
+    [sessionId],
+  );
 
   return {
     routes: routes.rows,
     resources: resources.rows,
     components: components.rows,
     findings: findings.rows,
+    endpoints: endpoints.rows,
+    trackers: trackers.rows,
   };
 }
 

@@ -183,6 +183,35 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
     }
   }
 
+  function handleEvidenceBundleExport(): void {
+    if (selected === null || stored === null) return;
+    const redactText = (value: string | null): string | null => value === null ? null : value
+      .replace(/\b(authorization\s*[:=]\s*bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1[REDACTED]")
+      .replace(/\b(api[_-]?key|token|secret|password)\b(["'\s:=]+)[^\s,"'<>]{4,}/gi, "$1$2[REDACTED]");
+    const payload = {
+      format: "mapper-evidence-bundle",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      session: { id: selected.sessionId, targetUrl: selected.targetUrl, startedAt: selected.startedAt, roleProfileName: selected.roleProfileName ?? null },
+      coverage: selected.captureCoverage ?? null,
+      scopeDecisions: stored.decisions,
+      evidence: {
+        routes: stored.artifacts.routes,
+        resources: stored.artifacts.resources,
+        components: stored.artifacts.components,
+        endpoints: stored.artifacts.endpoints.map((endpoint) => ({ ...endpoint, evidence: redactText(endpoint.evidence) })),
+        trackers: stored.artifacts.trackers.map((tracker) => ({ ...tracker, matchedText: redactText(tracker.matchedText ?? null), context: redactText(tracker.context ?? null) })),
+        findings: stored.artifacts.findings.map(({ reveal: _reveal, ...finding }) => ({
+          ...finding,
+          detail: redactText(finding.detail), evidence: redactText(finding.evidence), note: redactText(finding.note ?? null),
+        })),
+      },
+      limits: ["Response bodies, cookies, authentication headers, and screenshot bytes are excluded.", "Findings are evidence leads and should be reviewed against their source context."],
+    };
+    const safeTarget = new URL(selected.targetUrl).hostname.replace(/[^a-z0-9.-]/gi, "_");
+    downloadFile(`mapper-evidence-${safeTarget}-${selected.sessionId.slice(0, 8)}.json`, [JSON.stringify(payload, null, 2)], "application/json;charset=utf-8");
+  }
+
   if (selected === null || input === null) {
     return (
       <section className="panel" aria-labelledby="reports-title">
@@ -234,6 +263,9 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
         </button>
         <button type="button" className="button button-secondary" onClick={() => handleExport("sarif")}>
           Export SARIF
+        </button>
+        <button type="button" className="button button-secondary" onClick={handleEvidenceBundleExport} disabled={stored === null}>
+          Export redacted evidence bundle
         </button>
       </div>
 
@@ -402,7 +434,7 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
       <section className="report-compare" aria-labelledby="changes-title">
         <h2 id="changes-title">Structural changes</h2>
         <p className="panel-note">
-          Added and removed routes, resources, technologies and findings between the two selected sessions.
+          Added and removed routes, resources, endpoints, trackers, technologies and findings between the two selected sessions.
         </p>
         {diffNote !== null ? (
           <p className="empty-state">{diffNote}</p>
@@ -428,6 +460,8 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
               [
                 ["Routes", diff.addedRoutes, diff.removedRoutes],
                 ["Resources", diff.addedResources, diff.removedResources],
+                ["Endpoints", diff.addedEndpoints ?? [], diff.removedEndpoints ?? []],
+                ["Third-party trackers", diff.addedTrackers ?? [], diff.removedTrackers ?? []],
                 ["Technologies", diff.addedTechnologies, diff.removedTechnologies],
                 ["Findings", diff.addedFindings, diff.removedFindings],
                 ["Components", diff.addedComponents ?? [], diff.removedComponents ?? []],

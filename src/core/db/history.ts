@@ -18,6 +18,7 @@ export interface SnapshotArtifactSet {
   headerGrade?: string | null;
   tlsValidTo?: string | null;
   trackers?: string[];
+  endpoints?: string[];
 }
 
 export interface SnapshotDiff {
@@ -35,6 +36,8 @@ export interface SnapshotDiff {
   tlsValidToChanged?: { before: string | null; after: string | null } | null;
   addedTrackers?: string[];
   removedTrackers?: string[];
+  addedEndpoints?: string[];
+  removedEndpoints?: string[];
 }
 
 export interface SnapshotRow {
@@ -70,6 +73,8 @@ export function diffSnapshots(before: SnapshotArtifactSet, after: SnapshotArtifa
     tlsValidToChanged: beforeTls !== afterTls ? { before: beforeTls, after: afterTls } : null,
     addedTrackers: difference(after.trackers ?? [], before.trackers ?? []),
     removedTrackers: difference(before.trackers ?? [], after.trackers ?? []),
+    addedEndpoints: difference(after.endpoints ?? [], before.endpoints ?? []),
+    removedEndpoints: difference(before.endpoints ?? [], after.endpoints ?? []),
   };
 }
 
@@ -84,6 +89,8 @@ export async function saveArtifactSnapshot(db: Database, sessionId: string): Pro
     technologies: [...new Set(techs.map((t) => t.name))].sort(),
     findings: [...new Set(artifacts.findings.map((finding) => finding.title))].sort(),
     components: [...new Set(artifacts.components.map((c) => c.name))].sort(),
+    trackers: [...new Set(artifacts.trackers.map((tracker) => `${tracker.name} (${tracker.category})`))].sort(),
+    endpoints: [...new Set(artifacts.endpoints.map((endpoint) => `${endpoint.method.toUpperCase()} ${endpoint.url} [${endpoint.kind}]`))].sort(),
   };
 
   const result = await db.query<SnapshotRow>(

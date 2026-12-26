@@ -57,3 +57,26 @@ export function formatSource(body: string, language: SourceLanguage): string {
   if (selected === "javascript" || selected === "graphql") return prettyPrintJs(body, 60_000);
   return body.slice(0, 60_000);
 }
+
+/** Parser-backed JS/TS formatting, loaded on demand so the parser is not in the initial UI bundle. */
+export async function formatSourceWithParser(
+  body: string,
+  language: SourceLanguage,
+): Promise<{ text: string; notice: string | null }> {
+  const selected = language === "auto" ? detectSourceLanguage("", body) : language;
+  if (selected !== "javascript") return { text: formatSource(body, selected), notice: null };
+  const source = body.slice(0, 120_000);
+  const ts = await import("typescript");
+  const file = ts.createSourceFile("captured-source.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const printer = ts.createPrinter({ newLine: ts.NewLineKind.LineFeed, removeComments: false });
+  const text = printer.printFile(file);
+  const parseIssues = (file as typeof file & { parseDiagnostics: readonly unknown[] }).parseDiagnostics.length;
+  const capped = body.length > source.length;
+  return {
+    text,
+    notice: [
+      parseIssues > 0 ? `Parser recovered from ${parseIssues} syntax issue(s); inspect the original source before relying on formatting.` : null,
+      capped ? "Formatting is limited to the first 120,000 characters." : null,
+    ].filter(Boolean).join(" ") || null,
+  };
+}

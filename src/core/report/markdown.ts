@@ -73,9 +73,21 @@ export function renderMarkdownReport(input: ReportInput, template: ReportTemplat
       "",
       `- **Routes:** ${artifacts.routes.length}`,
       `- **Resources:** ${artifacts.resources.length}`,
+      `- **Endpoints:** ${artifacts.endpoints?.length ?? 0}`,
+      `- **Third-party integrations:** ${artifacts.trackers?.length ?? 0}`,
       `- **Technologies:** ${artifacts.technologies.map((t) => t.name).join(", ") || "none"}`,
       "",
     );
+    if (artifacts.endpoints?.length) {
+      lines.push("### Endpoints", "", "| Method | Endpoint | Kind | Source |", "|---|---|---|---|");
+      for (const endpoint of artifacts.endpoints) lines.push(`| ${endpoint.method} | ${endpoint.url} | ${endpoint.kind} | ${endpoint.sourceUrl ?? "—"} |`);
+      lines.push("");
+    }
+    if (artifacts.trackers?.length) {
+      lines.push("### Third-party integrations", "", "| Name | Category | Source |", "|---|---|---|");
+      for (const tracker of artifacts.trackers) lines.push(`| ${tracker.name} | ${tracker.category} | ${tracker.sourceUrl ?? "—"} |`);
+      lines.push("");
+    }
   }
 
   if (includeFindings && artifacts !== undefined) {

@@ -12,6 +12,10 @@
 - Added a focused caller/callee map and corrected Code Flow’s counts to show the visible-card limit and analyzer cap.
 - Source-context highlight rows now use dark text for readable contrast.
 - Findings includes a local decoder for Base64, Base64URL, hex, URL percent encoding, common HTML entities, and JWT header/payload inspection. JWT signatures are not verified.
+- Added a parser-backed, on-demand JS/TS formatter to source context, with syntax-recovery and size-limit notes; other supported source formats remain local best-effort transforms.
+- Added database persistence for discovered endpoint schemas and third-party tracker evidence. Reports and cross-scan structural comparisons now include both collections.
+- Added a per-origin Scan History timeline with role sub-scan labels and recorded capture coverage.
+- Added a redacted JSON evidence-bundle export in Reports. It excludes response bodies, cookies, authentication headers, screenshot bytes, and finding reveal values.
 
 ## 0.1.0 - local and private scope
 

@@ -578,6 +578,7 @@ test("correlateWhiteboxSource maps endpoints to local backend files and flags st
 
 import { isInternalNoiseRoute } from "../src/core/discovery/modes.ts";
 import { prettyPrintJs } from "../src/core/analysis/prettyJs.ts";
+import { formatSourceWithParser } from "../src/core/analysis/formatSource.ts";
 import { traceCodeFlow } from "../src/core/analysis/codeFlow.ts";
 import { analyseDeadRoutesAndCss, extractCssFromJs } from "../src/core/visual/cssInJs.ts";
 import { buildFrameworkChecklists } from "../src/core/exposure/checklists.ts";
@@ -607,6 +608,13 @@ test("prettyPrintJs formats minified JS without corrupting string literals", () 
   const formatted = prettyPrintJs(`function a(){const s="x;y{z}";fetch("/api/1");return s;}`);
   assert.ok(formatted.includes("\n"), "output should contain newlines");
   assert.ok(formatted.includes('"x;y{z}"'), "string literal must remain intact");
+});
+
+test("formatSourceWithParser uses the JS/TS parser and reports recovery notes", async () => {
+  const formatted = await formatSourceWithParser("const value={answer:42};function read(){return value.answer}", "javascript");
+  assert.match(formatted.text, /const value = \{/);
+  assert.match(formatted.text, /function read\(\)/);
+  assert.equal(formatted.notice, null);
 });
 
 test("traceCodeFlow captures calls, behaviors, and shared variable writer->reader lineage", () => {

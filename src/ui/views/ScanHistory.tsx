@@ -23,6 +23,17 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
   const [bundleStatus, setBundleStatus] = useState<string | null>(null);
 
   const allRows = toHistoryRows(sessions);
+  const timelineGroups = useMemo(() => {
+    const groups = new Map<string, SessionView[]>();
+    for (const session of [...sessions].sort((a, b) => b.startedAt.localeCompare(a.startedAt))) {
+      let targetKey = session.targetUrl;
+      try { targetKey = new URL(session.targetUrl).origin; } catch { /* keep the captured target text */ }
+      const group = groups.get(targetKey) ?? [];
+      group.push(session);
+      groups.set(targetKey, group);
+    }
+    return [...groups.entries()].sort(([left], [right]) => left.localeCompare(right));
+  }, [sessions]);
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return allRows.filter((row) => {
@@ -180,6 +191,33 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
 
       <p className="panel-note">The chip above shows the current session.</p>
       <ScopeChip session={sessions.length === 0 ? null : sessions[sessions.length - 1]} />
+
+      {sessions.length > 0 ? (
+        <section className="report-compare" aria-labelledby="history-timeline-title">
+          <h2 id="history-timeline-title">Cross-scan timeline</h2>
+          <p className="panel-note">Sessions are grouped by origin. Coverage is recorded per session; compare two sessions to inspect stored artifact changes.</p>
+          <div className="change-grid">
+            {timelineGroups.map(([target, entries]) => (
+              <div key={target} className="change-block">
+                <h3>{target}</h3>
+                <p className="panel-note">{entries.length} session{entries.length === 1 ? "" : "s"}</p>
+                <ol className="result-list">
+                  {entries.map((entry) => (
+                    <li key={entry.sessionId}>
+                      <strong>{formatTime(entry.startedAt)}</strong>
+                      {entry.roleProfileName ? <span className="kind-badge">{entry.roleProfileName} sub-scan</span> : null}
+                      <span className="panel-note">{entry.captureCoverage
+                        ? ` · ${entry.captureCoverage.fetched}/${entry.captureCoverage.attempted} fetched · ${entry.captureCoverage.failed} failed · ${entry.captureCoverage.capped} capped`
+                        : " · coverage unavailable for this session"}</span>
+                      {entry.parentSessionId ? <span className="panel-note"> · parent {entry.parentSessionId.slice(0, 8)}</span> : null}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <details className="advanced-section">
         <summary>Encrypted .mapper session bundle export / import</summary>

@@ -66,6 +66,12 @@ export function renderHtmlReport(input: ReportInput, now: Date = new Date()): st
       : artifacts.resources
           .map((resource) => `          <tr>${cell(resource.url)}${cell(resource.kind)}${cell(resource.bytes === undefined || resource.bytes === null ? "" : String(resource.bytes))}</tr>`)
           .join("\n");
+  const endpointRowsHtml = artifacts === undefined || (artifacts.endpoints?.length ?? 0) === 0
+    ? `          <tr><td colspan="4">No endpoint recorded.</td></tr>`
+    : artifacts.endpoints!.map((endpoint) => `          <tr>${cell(endpoint.method)}${cell(endpoint.url)}${cell(endpoint.kind)}${cell(endpoint.sourceUrl ?? "")}</tr>`).join("\n");
+  const trackerRowsHtml = artifacts === undefined || (artifacts.trackers?.length ?? 0) === 0
+    ? `          <tr><td colspan="4">No third-party tracker recorded.</td></tr>`
+    : artifacts.trackers!.map((tracker) => `          <tr>${cell(tracker.name)}${cell(tracker.category)}${cell(tracker.sourceUrl ?? "")}${cell(tracker.line === undefined ? "" : String(tracker.line))}</tr>`).join("\n");
   const technologyRowsHtml =
     artifacts === undefined || artifacts.technologies.length === 0
       ? `          <tr><td colspan="3">No technology recorded.</td></tr>`
@@ -125,6 +131,10 @@ ${scopeRows}
         </tbody>
       </table>
     </section>
+
+    <section id="endpoints"><h2>Discovered endpoints</h2><table><thead><tr><th scope="col">Method</th><th scope="col">Endpoint</th><th scope="col">Kind</th><th scope="col">Source</th></tr></thead><tbody>${endpointRowsHtml}</tbody></table></section>
+
+    <section id="trackers"><h2>Third-party integrations</h2><table><thead><tr><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Source</th><th scope="col">Line</th></tr></thead><tbody>${trackerRowsHtml}</tbody></table></section>
 
 ${input.coverage ? `    <section id="coverage"><h2>Capture coverage</h2><p>Attempted ${input.coverage.attempted}; fetched ${input.coverage.fetched}; failed/blocked ${input.coverage.failed}; skipped ${input.coverage.skipped}; capped ${input.coverage.capped}; ${input.coverage.cancelled ? "cancelled with partial results" : "not cancelled"}.</p>${input.coverage.reasons.map((reason) => `<p>${escapeHtml(reason)}</p>`).join("")}</section>` : ""}
 

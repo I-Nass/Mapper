@@ -46,6 +46,34 @@ const artifacts = (routes: string[], findings = 0) => ({
   errors: [],
 });
 
+test("stored endpoint and tracker evidence appears in historical snapshots", async () => {
+  const { db } = await openDatabase();
+  try {
+    const project = await createProject(db, "Deep evidence");
+    const target = await createTarget(db, { projectId: project.project_id, targetUrl: "https://example.test", targetDomain: "example.test" });
+    const before = await startSession(db, target.target_id);
+    const after = await startSession(db, target.target_id);
+    await saveArtifacts(db, before.session_id, { ...artifacts(["/"]), endpoints: [], trackers: [] });
+    await saveArtifacts(db, after.session_id, {
+      ...artifacts(["/"]),
+      endpoints: [{ url: "/api/profile?id=:id", method: "GET", kind: "api", sourceUrl: "https://example.test/app.js", evidence: "fetch profile", parameters: [{ name: "id", location: "query", confidence: "inferred" }] }],
+      trackers: [{ name: "Sentry", category: "monitoring", evidence: "Sentry browser SDK", sourceUrl: "https://example.test/app.js", line: 42, matchedText: "Sentry.init(", context: "Sentry.init(...)" }],
+    });
+    const stored = await loadSessionArtifacts(db, after.session_id);
+    assert.equal(stored.endpoints[0]?.method, "GET");
+    assert.equal(stored.endpoints[0]?.parameters?.[0]?.name, "id");
+    assert.equal(stored.trackers[0]?.name, "Sentry");
+    const report = renderHtmlReport(reportInputFromDatabase(sessionView(target.target_url, after.session_id), { decisions: [], artifacts: stored }));
+    assert.ok(report.includes("/api/profile?id=:id"));
+    assert.ok(report.includes("Sentry"));
+    const diff = await compareSessionSnapshots(db, before.session_id, after.session_id);
+    assert.deepEqual(diff.addedEndpoints, ["GET /api/profile?id=:id [api]"]);
+    assert.deepEqual(diff.addedTrackers, ["Sentry (monitoring)"]);
+  } finally {
+    await db.close();
+  }
+});
+
 function sessionView(targetUrl: string, sessionId: string): SessionView {
   return {
     sessionId,
