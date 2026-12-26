@@ -72,8 +72,8 @@ export function Overview({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { tag_name?: string; html_url?: string };
       const latest = data.tag_name ?? "";
-      if (!latest || latest === "v0.5.2") {
-        setUpdateStatus({ label: "Up to date (v0.5.2)" });
+      if (!latest || latest === "v0.5.3") {
+        setUpdateStatus({ label: "Up to date (v0.5.3)" });
       } else {
         setUpdateStatus({ label: `Update available: ${latest}`, url: data.html_url });
       }
