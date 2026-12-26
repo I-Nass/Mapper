@@ -35,6 +35,26 @@ export function exportEndpointsOpenApi(baseUrl: string, endpoints: readonly Disc
     paths[p] ??= {};
     paths[p][method] = {
       summary: `${ep.kind.toUpperCase()} endpoint (${ep.evidence})`,
+      ...(ep.parameters?.filter((parameter) => parameter.location === "path" || parameter.location === "query").length ? {
+        parameters: ep.parameters.filter((parameter) => parameter.location === "path" || parameter.location === "query").map((parameter) => ({
+          name: parameter.name,
+          in: parameter.location,
+          required: parameter.location === "path",
+          description: "Inferred parameter name; verify against an authorized request.",
+          schema: { type: "string" },
+        })),
+      } : {}),
+      ...(ep.requestBody ? {
+        requestBody: {
+          required: false,
+          description: "Inferred from captured source text; request values and a complete schema were not observed.",
+          content: {
+            [ep.requestBody.contentType.startsWith("multipart/form-data") ? "multipart/form-data" : "application/json"]: {
+              schema: { type: "object", properties: Object.fromEntries(ep.requestBody.fields.map((name) => [name, { type: "string" }])) },
+            },
+          },
+        },
+      } : {}),
       responses: {
         "200": { description: "Observed or inferred response" },
       },

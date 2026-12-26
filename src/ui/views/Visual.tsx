@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { parseHtml } from "../../core/scan/parseHtml.ts";
 import { associateCss } from "../../core/visual/cssAssociate.ts";
@@ -11,7 +11,7 @@ import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import type { SessionView } from "../session.ts";
 import { evidenceFromCrawl, fetchRouteEvidence, resolveVisualRouteUrl } from "../routeEvidence.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
-import { ReconstructionPreview, type ReconRenderStatus } from "../components/ReconstructionPreview.tsx";
+import { ReconstructionPreview, type ReconRenderStatus, type RuntimeEvidenceEvent } from "../components/ReconstructionPreview.tsx";
 import { readSavedView, writeSavedView } from "../savedViews.ts";
 
 interface VisualProps {
@@ -56,6 +56,7 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
   const [showDomDiff, setShowDomDiff] = useState(false);
   const [forceSynthesis, setForceSynthesis] = useState(false);
   const [renderStatus, setRenderStatus] = useState<ReconRenderStatus | null>(null);
+  const [runtimeEvidence, setRuntimeEvidence] = useState<RuntimeEvidenceEvent[]>([]);
   const [evidence, setEvidence] = useState<RouteEvidence | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -64,6 +65,15 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
   useEffect(() => {
     if (session) writeSavedView(`visual:${session.sessionId}`, { device, customSize, viewportWidth, viewportHeight, mode });
   }, [session, device, customSize, viewportWidth, viewportHeight, mode]);
+
+  useEffect(() => {
+    setRuntimeEvidence([]);
+    setRenderStatus(null);
+  }, [route, mode, consent]);
+
+  const addRuntimeEvidence = useCallback((event: RuntimeEvidenceEvent) => {
+    setRuntimeEvidence((previous) => previous.length >= 100 ? previous : [...previous, event]);
+  }, []);
 
   const routeUrl = useMemo(
     () => resolveVisualRouteUrl(route, session?.targetUrl),
@@ -616,8 +626,23 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
                       mode={forcedComponentBundle ? "css" : mode === "execute" && !consent ? "css" : activeBundle.mode}
                       title={`Reconstruction of ${route}`}
                       onRenderStatus={setRenderStatus}
+                      onRuntimeEvidence={addRuntimeEvidence}
                     />
                   </div>
+
+                  {mode === "execute" && consent ? (
+                    <section className="visual-evidence-panel" aria-label="Isolated runtime evidence">
+                      <div className="visual-evidence-column">
+                        <h2>Isolated runtime evidence ({runtimeEvidence.length})</h2>
+                        <p className="panel-note">Shim-reported behavior inside the sandbox; page code can influence its own reports. Fetch, XHR, beacon, and WebSocket APIs are mocked, while links and form submissions are blocked. The Electron desktop shell also applies a network lock. Attempted targets omit query values, storage values are never recorded, and this temporary evidence is not part of the scan.</p>
+                        {runtimeEvidence.length === 0 ? <p className="panel-note">No runtime events observed yet.</p> : (
+                          <ul className="result-list">
+                            {runtimeEvidence.map((event, index) => <li key={`${event.time}:${index}`}><span className="kind-badge">{event.kind}</span> <code>{JSON.stringify(event.detail)}</code><p className="panel-note">{event.time}</p></li>)}
+                          </ul>
+                        )}
+                      </div>
+                    </section>
+                  ) : null}
 
                   {screenshotBase64 !== null ? (
                     <div className="visual-pane">

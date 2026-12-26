@@ -40,6 +40,10 @@ test("execute mode inlines the script and lifts the script policy", () => {
   assert.ok(bundle.document.includes("script-src 'unsafe-inline'"));
   // The policy always blocks the network.
   assert.ok(bundle.document.includes("connect-src 'none'"));
+  assert.ok(bundle.document.includes("mapper:runtime-evidence"));
+  assert.ok(bundle.document.includes("mocked; not sent"));
+  assert.ok(bundle.document.includes("storage-write"));
+  assert.ok(bundle.document.includes("navigation-attempt"));
 });
 
 test("a literal closing script tag cannot break out of the inline block", () => {

@@ -128,6 +128,7 @@ export const OPERATOR_GUIDE_SECTIONS: readonly HelpSection[] = [
       "A cancelled crawl or a reached page limit produces partial coverage. Review the Coverage panel and queued/capped counts before treating the map as complete.",
       "Code Flow needs retained JavaScript bodies. Reopened sessions may not retain those bodies, and the static tracer is limited to 200 analyzed functions. Source context is available only when matching source text was fetched or recovered from a source map.",
       "Visual previews are reconstructions. Screenshot evidence requires a successful supported Playwright capture. Missing CSS, scripts, protected routes, and client-only states can make the preview incomplete.",
+      "Attempt to execute runs only in the sandboxed Visual reconstruction after consent. Mapper reports shim-reported console, storage-key, navigation, and mocked request attempts; it does not send those requests or record storage values. Executed page code can influence its own runtime reports, so treat them as exploratory evidence, not an authoritative audit.",
       "If a saved session opens without artifacts, check the database recovery warning and the session's stored-artifact status. A new scan can restore data that was never persisted.",
     ],
   },

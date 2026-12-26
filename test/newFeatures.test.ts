@@ -329,6 +329,17 @@ test("unversioned library resource names are surfaced as hints, not advisories",
   assert.deepEqual(hints.map((hint) => hint.library), ["jQuery"]);
 });
 
+test("endpoint analysis infers parameter names and request-body fields as incomplete clues", () => {
+  const [endpoint] = extractApiEndpoints({
+    sourceUrl: "https://example.test/app.js",
+    js: 'fetch("/api/users?tenant=demo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, enabled: true }) });',
+  });
+  assert.equal(endpoint?.method, "POST");
+  assert.ok(endpoint?.parameters?.some((parameter) => parameter.name === "tenant" && parameter.location === "query"));
+  assert.deepEqual(endpoint?.requestBody?.fields, ["email", "enabled"]);
+  assert.match(endpoint?.requestBody?.contentType ?? "", /application\/json/);
+});
+
 test("posture helpers grade headers, extract origins, audit a11y, and parse SEO", () => {
   const grade = gradeSecurityHeaders({ "content-security-policy": "default-src 'self'" });
   assert.equal(grade.score, 25);
@@ -620,6 +631,7 @@ test("traceCodeFlow captures calls, behaviors, and shared variable writer->reade
   assert.ok(login.callSites.some((site) => site.callee === "renderHeader" && site.line === 7));
   assert.ok(login.behaviors.includes("calls-api"));
   assert.ok(login.behaviors.includes("reads-input"));
+  assert.ok(login.inputSinkCandidates.some((candidate) => candidate.source === "DOM input value" && candidate.sink === "network request"));
   const header = graph.functions.find((f) => f.name === "renderHeader");
   assert.ok(header);
   assert.ok(header.calledBy.includes("login"));
@@ -628,6 +640,7 @@ test("traceCodeFlow captures calls, behaviors, and shared variable writer->reade
   assert.ok(shared);
   assert.ok(shared.writers.includes("login"));
   assert.ok(shared.readers.includes("renderHeader"));
+  assert.ok(traceCodeFlow({ "https://example.com/app.js": "function apply(){ const value = location.search; document.querySelector('#x').innerHTML = value; }" }, "input-to-sink").functions.some((fn) => fn.name === "apply"));
 });
 
 test("traceCodeFlow marks the 200-function safety cap instead of reporting it as a complete total", () => {

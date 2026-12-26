@@ -164,8 +164,43 @@ function executeBootShim(): string {
   return `<script>
 (function () {
   window.__mapperErrors = [];
-  window.addEventListener("error", function (e) { window.__mapperErrors.push(String(e.message || "Script error")); });
-  window.addEventListener("unhandledrejection", function (e) { window.__mapperErrors.push(String(e.reason || "Promise rejection")); });
+  window.__mapperEvidence = [];
+  var safe = function (value) {
+    return String(value == null ? "" : value).slice(0, 180)
+      .replace(/((?:token|secret|password|authorization|cookie|api[_-]?key)\\s*[:=]\\s*)[^&\\s,;]+/ig, "$1[redacted]")
+      .replace(/Bearer\\s+[A-Za-z0-9._~+\\/-]+=*/ig, "Bearer [redacted]");
+  };
+  var safeKey = function (key) {
+    var text = safe(key);
+    return /token|secret|password|authorization|cookie|api[_-]?key/i.test(text) ? "[sensitive key omitted]" : text;
+  };
+  var report = function (kind, detail) {
+    if (window.__mapperEvidence.length >= 100) return;
+    window.__mapperEvidence.push({ kind: kind, detail: detail, time: new Date().toISOString() });
+    try { window.parent.postMessage({ type: "mapper:runtime-evidence", event: window.__mapperEvidence[window.__mapperEvidence.length - 1] }, "*"); } catch (_) {}
+  };
+  var safeUrl = function (value) {
+    try {
+      var u = new URL(String(value), location.href);
+      return { origin: u.origin === "null" ? "sandbox" : u.origin, path: safe(u.pathname).slice(0, 240), queryKeys: Array.from(new Set(Array.from(u.searchParams.keys()).map(safeKey))).slice(0, 10) };
+    } catch (_) { return { path: safe(value).split("?")[0].split("#")[0], queryKeys: [] }; }
+  };
+  window.addEventListener("error", function (e) {
+    var message = safe(e.message || "Script error");
+    window.__mapperErrors.push(message);
+    report("page-error", { message: message });
+  });
+  window.addEventListener("unhandledrejection", function (e) {
+    var message = safe(e.reason && e.reason.message ? e.reason.message : "Unhandled promise rejection");
+    window.__mapperErrors.push(message);
+    report("page-error", { message: message });
+  });
+  window.open = function (url) { report("navigation-attempt", { target: safeUrl(url), outcome: "blocked in preview" }); return null; };
+  document.addEventListener("click", function (event) {
+    var link = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+    if (link) { event.preventDefault(); report("navigation-attempt", { target: safeUrl(link.href), outcome: "blocked in preview" }); }
+  }, true);
+  document.addEventListener("submit", function (event) { event.preventDefault(); report("navigation-attempt", { outcome: "form submission blocked in preview" }); }, true);
   try {
     var noop = function () {};
     if (window.history) {
@@ -174,20 +209,47 @@ function executeBootShim(): string {
     }
   } catch (_) {}
   try {
-    var store = function () {
+    var store = function (name) {
       var m = Object.create(null);
       return {
-        getItem: function (k) { return k in m ? m[k] : null; },
-        setItem: function (k, v) { m[k] = String(v); },
-        removeItem: function (k) { delete m[k]; },
-        clear: function () { m = Object.create(null); }
+        getItem: function (k) { report("storage-read", { storage: name, key: safeKey(k) }); return k in m ? m[k] : null; },
+        setItem: function (k, v) { report("storage-write", { storage: name, key: safeKey(k) }); m[k] = String(v); },
+        removeItem: function (k) { report("storage-remove", { storage: name, key: safeKey(k) }); delete m[k]; },
+        clear: function () { report("storage-clear", { storage: name }); m = Object.create(null); }
       };
     };
-    if (!window.localStorage) Object.defineProperty(window, "localStorage", { value: store() });
+    Object.defineProperty(window, "localStorage", { configurable: true, value: store("localStorage") });
+    Object.defineProperty(window, "sessionStorage", { configurable: true, value: store("sessionStorage") });
   } catch (_) {}
-  window.fetch = function () {
-    return Promise.resolve(new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }));
+  var mockResponse = function () { return { ok: true, status: 200, statusText: "Mapper mock", headers: { get: function () { return "application/json"; } }, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve("{}"); }, clone: function () { return mockResponse(); } }; };
+  window.fetch = function (input, init) {
+    var method = init && init.method ? String(init.method).toUpperCase() : "GET";
+    report("request-attempt", { api: "fetch", method: method, target: safeUrl(input && input.url ? input.url : input), outcome: "mocked; not sent" });
+    return Promise.resolve(mockResponse());
   };
+  window.XMLHttpRequest = function () {
+    var xhr = this; xhr.readyState = 0; xhr.status = 0; xhr.responseText = "{}"; xhr.response = "{}";
+    xhr.open = function (method, url) { xhr.__mapperRequest = { method: String(method || "GET").toUpperCase(), target: safeUrl(url) }; xhr.readyState = 1; };
+    xhr.setRequestHeader = function () {};
+    xhr.getResponseHeader = function () { return "application/json"; };
+    xhr.getAllResponseHeaders = function () { return "content-type: application/json"; };
+    xhr.send = function () {
+      report("request-attempt", { api: "XMLHttpRequest", method: xhr.__mapperRequest && xhr.__mapperRequest.method || "GET", target: xhr.__mapperRequest && xhr.__mapperRequest.target || { path: "unknown" }, outcome: "mocked; not sent" });
+      xhr.status = 200; xhr.readyState = 4;
+      setTimeout(function () { if (typeof xhr.onload === "function") xhr.onload(); if (typeof xhr.onreadystatechange === "function") xhr.onreadystatechange(); }, 0);
+    };
+    xhr.abort = function () { xhr.readyState = 0; if (typeof xhr.onabort === "function") xhr.onabort(); };
+  };
+  window.navigator.sendBeacon = function (url) { report("request-attempt", { api: "sendBeacon", method: "POST", target: safeUrl(url), outcome: "mocked; not sent" }); return true; };
+  window.WebSocket = function (url) { report("request-attempt", { api: "WebSocket", method: "CONNECT", target: safeUrl(url), outcome: "mocked; not connected" }); this.readyState = 3; this.send = function () {}; this.close = function () {}; };
+  ["log", "info", "warn", "error", "debug"].forEach(function (level) {
+    var original = console[level];
+    console[level] = function () {
+      var first = arguments.length ? arguments[0] : "";
+      report("console", { level: level, message: typeof first === "string" ? safe(first) : "[non-text value omitted]" });
+      if (typeof original === "function") return original.apply(console, arguments);
+    };
+  });
   setTimeout(function () {
     try {
       var textLen = (document.body && document.body.innerText ? document.body.innerText.trim().length : 0);

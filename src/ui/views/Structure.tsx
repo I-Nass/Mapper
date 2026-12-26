@@ -777,6 +777,15 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
                           {fn.reads.length > 0 ? (
                             <p className="panel-note">Reads: {fn.reads.slice(0, 6).join(", ")}</p>
                           ) : null}
+                          {fn.inputSinkCandidates.length > 0 ? (
+                            <details>
+                              <summary>Possible input → sink paths ({fn.inputSinkCandidates.length})</summary>
+                              <p className="panel-note">Static same-function co-occurrence only. Mapper has not proven that a source value reaches the sink.</p>
+                              <ul className="result-list">
+                                {fn.inputSinkCandidates.map((candidate, index) => <li key={`${candidate.source}:${candidate.sink}:${index}`}><strong>{candidate.source}</strong> (line {candidate.sourceLine}) → <strong>{candidate.sink}</strong> (line {candidate.sinkLine})</li>)}
+                              </ul>
+                            </details>
+                          ) : null}
                         </article>
                       ))}
                     </div>

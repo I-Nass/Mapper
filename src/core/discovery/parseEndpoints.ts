@@ -11,11 +11,13 @@ export interface DiscoveredEndpoint {
   kind: "api" | "graphql" | "form" | "websocket";
   sourceUrl: string;
   evidence: string;
+  parameters?: Array<{ name: string; location: "path" | "query" | "form"; confidence: "inferred" }>;
+  requestBody?: { contentType: string; fields: string[]; confidence: "inferred" };
 }
 
 export interface EndpointInput {
   js?: string;
-  forms?: ReadonlyArray<{ action: string; method: string }>;
+  forms?: ReadonlyArray<{ action: string; method: string; fields?: string[] }>;
   sourceUrl: string;
 }
 
@@ -25,9 +27,46 @@ function addEndpoint(
   entry: DiscoveredEndpoint,
 ): void {
   const key = `${entry.kind}|${entry.method.toUpperCase()}|${entry.url}`;
-  if (seen.has(key)) return;
+  if (seen.has(key)) {
+    const existing = list.find((candidate) => `${candidate.kind}|${candidate.method.toUpperCase()}|${candidate.url}` === key);
+    if (existing) {
+      existing.parameters = mergeParameters(existing.parameters, entry.parameters);
+      if (!existing.requestBody && entry.requestBody) existing.requestBody = entry.requestBody;
+    }
+    return;
+  }
   seen.add(key);
   list.push(entry);
+}
+
+function mergeParameters(
+  first: DiscoveredEndpoint["parameters"],
+  second: DiscoveredEndpoint["parameters"],
+): DiscoveredEndpoint["parameters"] {
+  const result = [...(first ?? [])];
+  for (const parameter of second ?? []) if (!result.some((entry) => entry.name === parameter.name && entry.location === parameter.location)) result.push(parameter);
+  return result.length > 0 ? result : undefined;
+}
+
+function inferParameters(url: string, formFields: readonly string[] = []): DiscoveredEndpoint["parameters"] {
+  const parameters: NonNullable<DiscoveredEndpoint["parameters"]> = [];
+  const add = (name: string, location: "path" | "query" | "form") => {
+    if (name && !parameters.some((parameter) => parameter.name === name && parameter.location === location)) parameters.push({ name, location, confidence: "inferred" });
+  };
+  for (const match of url.matchAll(/(?:^|[/])[:{]([A-Za-z_$][\w$-]*)\}?/g)) add(match[1] ?? "", "path");
+  for (const match of url.matchAll(/[?&]([A-Za-z_$][\w$.-]*)(?:=[^&#]*)?/g)) add(match[1] ?? "", "query");
+  for (const field of formFields) add(field, "form");
+  return parameters.length > 0 ? parameters : undefined;
+}
+
+function inferRequestBody(js: string, index: number): DiscoveredEndpoint["requestBody"] {
+  const snippet = js.slice(index, index + 900);
+  const body = /\bbody\s*:\s*(?:JSON\.stringify\s*\(\s*)?\{([^}]{0,700})\}/i.exec(snippet)?.[1]
+    ?? /\baxios\.(?:post|put|patch)\s*\(\s*["'`][^"'`]+["'`]\s*,\s*\{([^}]{0,700})\}/i.exec(snippet)?.[1];
+  if (body === undefined) return undefined;
+  const fields = [...new Set([...body.matchAll(/(?:^|[,\n])\s*(?:["']([A-Za-z_$][\w$.-]*)["']|([A-Za-z_$][\w$.-]*))\s*:/g)].map((match) => match[1] ?? match[2] ?? "").filter(Boolean))].slice(0, 40);
+  const contentType = /FormData\s*\(/.test(snippet) ? "multipart/form-data (inferred)" : /application\/json|JSON\.stringify/.test(snippet) ? "application/json (inferred)" : "unknown (inferred)";
+  return { contentType, fields, confidence: "inferred" };
 }
 
 export function extractApiEndpoints(input: EndpointInput): DiscoveredEndpoint[] {
@@ -43,6 +82,7 @@ export function extractApiEndpoints(input: EndpointInput): DiscoveredEndpoint[] 
       kind: "form",
       sourceUrl: input.sourceUrl,
       evidence: `<form action="${action}" method="${form.method || "GET"}">`,
+      parameters: inferParameters(action, form.fields ?? []),
     });
   }
 
@@ -61,6 +101,8 @@ export function extractApiEndpoints(input: EndpointInput): DiscoveredEndpoint[] 
       kind,
       sourceUrl: input.sourceUrl,
       evidence: `fetch("${target}")`,
+      parameters: inferParameters(target),
+      requestBody: inferRequestBody(js, match.index ?? 0),
     });
   }
 
@@ -76,6 +118,8 @@ export function extractApiEndpoints(input: EndpointInput): DiscoveredEndpoint[] 
       kind,
       sourceUrl: input.sourceUrl,
       evidence: `axios.${match[1].toLowerCase()}("${target}")`,
+      parameters: inferParameters(target),
+      requestBody: inferRequestBody(js, match.index ?? 0),
     });
   }
 
@@ -88,6 +132,7 @@ export function extractApiEndpoints(input: EndpointInput): DiscoveredEndpoint[] 
       kind: "websocket",
       sourceUrl: input.sourceUrl,
       evidence: `new WebSocket("${match[1]}")`,
+      parameters: inferParameters(match[1]),
     });
   }
 
@@ -102,6 +147,7 @@ export function extractApiEndpoints(input: EndpointInput): DiscoveredEndpoint[] 
       kind,
       sourceUrl: input.sourceUrl,
       evidence: `JS string "${target}"`,
+      parameters: inferParameters(target),
     });
   }
 

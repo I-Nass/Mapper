@@ -27,6 +27,7 @@ export interface FunctionNode {
   exported: boolean;
   calls: string[];
   callSites: Array<{ callee: string; line: number }>;
+  inputSinkCandidates: InputSinkCandidate[];
   calledBy: string[];
   reads: string[];
   writes: string[];
@@ -38,6 +39,13 @@ export interface DataFlowLink {
   variable: string;
   writers: string[];
   readers: string[];
+}
+
+export interface InputSinkCandidate {
+  source: string;
+  sink: string;
+  sourceLine: number;
+  sinkLine: number;
 }
 
 export interface CodeFlowGraph {
@@ -176,6 +184,40 @@ function detectBehaviors(fnBody: string): BehaviorTag[] {
   return tags;
 }
 
+function detectInputSinkCandidates(fnBody: string, functionLine: number): InputSinkCandidate[] {
+  const sources: Array<{ name: string; index: number }> = [];
+  const sinks: Array<{ name: string; index: number }> = [];
+  const sourceRules: Array<[string, RegExp]> = [
+    ["URL/search input", /\b(?:location\.(?:search|hash)|URLSearchParams)\b/g],
+    ["DOM input value", /\.(?:value|files|checked)\b/g],
+    ["referrer", /\bdocument\.referrer\b/g],
+    ["cookie read", /\bdocument\.cookie\b/g],
+    ["browser storage read", /\b(?:localStorage|sessionStorage)\.getItem\s*\(/g],
+    ["message event data", /\bevent\.data\b/g],
+  ];
+  const sinkRules: Array<[string, RegExp]> = [
+    ["HTML insertion", /\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b/g],
+    ["dynamic code evaluation", /\b(?:eval\s*\(|new\s+Function\s*\()/g],
+    ["navigation destination", /\b(?:location\.href|location\.assign\s*\(|location\.replace\s*\()/g],
+    ["network request", /\b(?:fetch|XMLHttpRequest|sendBeacon)\s*\(/g],
+  ];
+  for (const [name, pattern] of sourceRules) for (const match of fnBody.matchAll(pattern)) sources.push({ name, index: match.index ?? 0 });
+  for (const [name, pattern] of sinkRules) for (const match of fnBody.matchAll(pattern)) sinks.push({ name, index: match.index ?? 0 });
+  const candidates: InputSinkCandidate[] = [];
+  for (const source of sources) {
+    for (const sink of sinks) {
+      if (candidates.length >= 12) return candidates;
+      candidates.push({
+        source: source.name,
+        sink: sink.name,
+        sourceLine: functionLine + lineNumberAt(fnBody, source.index) - 1,
+        sinkLine: functionLine + lineNumberAt(fnBody, sink.index) - 1,
+      });
+    }
+  }
+  return candidates;
+}
+
 interface RawFunction {
   id: string;
   name: string;
@@ -295,6 +337,7 @@ export function traceCodeFlow(bodies: Record<string, string>, focusQuery?: strin
       exported: fn.exported,
       calls: [...calls],
       callSites,
+      inputSinkCandidates: detectInputSinkCandidates(inner, fn.line),
       calledBy: [],
       reads: [...reads],
       writes: [...writes],
@@ -362,6 +405,8 @@ export function traceCodeFlow(bodies: Record<string, string>, focusQuery?: strin
       n.name.toLowerCase().includes(query) ||
       n.sourceUrl.toLowerCase().includes(query) ||
       n.behaviors.some((b) => b.includes(query)) ||
+      (query.includes("sink") && n.inputSinkCandidates.length > 0) ||
+      n.inputSinkCandidates.some((candidate) => `${candidate.source} ${candidate.sink}`.toLowerCase().includes(query)) ||
       n.reads.some((r) => r.toLowerCase().includes(query)) ||
       n.writes.some((w) => w.toLowerCase().includes(query))
     ) {

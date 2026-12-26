@@ -191,6 +191,8 @@ export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: 
                     Evidence: {item.evidence} · Source: <span className="cell-url">{item.sourceUrl}</span>
                   {" · Evidence record: "}<code>{evidenceIndex.find((record) => record.kind === "endpoint" && record.title === `${item.method} ${item.url}`)?.id ?? "not indexed"}</code>
                   </p>
+                  {item.parameters?.length ? <p className="panel-note">Parameter-name clues: {item.parameters.map((parameter) => `${parameter.name} (${parameter.location}, inferred)`).join(", ")}</p> : null}
+                  {item.requestBody ? <p className="panel-note">Request body shape: {item.requestBody.contentType}{item.requestBody.fields.length ? ` · fields: ${item.requestBody.fields.join(", ")}` : " · field names unavailable"} · inferred from source text</p> : null}
                 </li>
               ))}
             </ul>
@@ -206,6 +208,8 @@ export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: 
               <p className="panel-note">
                 Evidence: {item.evidence} · Source: <span className="cell-url">{item.sourceUrl}</span>
               </p>
+              {item.parameters?.length ? <p className="panel-note">Parameter-name clues: {item.parameters.map((parameter) => `${parameter.name} (${parameter.location}, inferred)`).join(", ")}</p> : null}
+              {item.requestBody ? <p className="panel-note">Request body shape: {item.requestBody.contentType}{item.requestBody.fields.length ? ` · fields: ${item.requestBody.fields.join(", ")}` : " · field names unavailable"} · inferred from source text</p> : null}
             </li>
           ))}
         </ul>
