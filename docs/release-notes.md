@@ -1,6 +1,6 @@
 # Mapper release notes
 
-## Unreleased
+## 0.5.3
 
 - Added a shared evidence index and a Structure architecture map for routes, resources, endpoints, components, findings, technologies, and recovered source files.
 - Added capture-coverage counts and partial/capped reasons to Overview and exports, and retained coverage with stored sessions.
@@ -16,6 +16,7 @@
 - Added database persistence for discovered endpoint schemas and third-party tracker evidence. Reports and cross-scan structural comparisons now include both collections.
 - Added a per-origin Scan History timeline with role sub-scan labels and recorded capture coverage.
 - Added a redacted JSON evidence-bundle export in Reports. It excludes response bodies, cookies, authentication headers, screenshot bytes, and finding reveal values.
+- Added a source-verified implementation status matrix in `feature-status-v0.5.3.md`, including limits and catalogue work that remains unimplemented.
 
 ## 0.1.0 - local and private scope
 

@@ -9,6 +9,9 @@ states more confidence than the evidence supports.
 Mapper is read-only. It sends `GET` requests, records what it finds, and stops.
 It does not scan ports, run active attacks, grade TLS, or write to the target.
 
+The v0.5.3 implementation matrix lists what is implemented, partial, and still
+unimplemented: [feature status](docs/feature-status-v0.5.3.md).
+
 ## Highlights
 
 - **Structure mapping** — an accessible route tree (groupable by hierarchy, confidence, or discovery source), a 2D graph, and an optional CSS-3D view, with Mermaid/JSON/SVG exports and a node inspector. Every node carries an explicit confidence word (observed, reconstructed, partial, inferred, unavailable).
