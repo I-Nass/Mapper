@@ -352,7 +352,7 @@ export function App() {
         {tab === "endpoints" ? (
           <Endpoints session={session} crawl={crawlResult} scanning={scanning} onOpenCodeFlow={handleOpenCodeFlow} />
         ) : null}
-        {tab === "technology" ? <Technology session={session} result={scanResult} crawl={crawlResult} /> : null}
+        {tab === "technology" ? <Technology session={session} result={scanResult} crawl={crawlResult} onOpenCodeFlow={handleOpenCodeFlow} /> : null}
         {tab === "design" ? <Design session={session} result={scanResult} crawl={crawlResult} /> : null}
         {tab === "findings" ? (
           <SessionPanel

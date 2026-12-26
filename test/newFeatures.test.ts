@@ -271,7 +271,7 @@ test("analyseExposure detects 20+ passive test-remnant and posture patterns with
 
 import { analyseJsAdvanced } from "../src/core/discovery/parseJsAdvanced.ts";
 import { searchFetchedBodies } from "../src/core/discovery/searchBodies.ts";
-import { checkLibraryAdvisories } from "../src/core/technology/advisories.ts";
+import { checkLibraryAdvisories, findUnversionedLibraryHints } from "../src/core/technology/advisories.ts";
 import {
   auditAccessibility,
   extractExternalOrigins,
@@ -305,6 +305,9 @@ test("analyseJsAdvanced extracts router paths, GraphQL operations, realtime even
   assert.ok(adv.graphqlOperations.some((op) => op.type === "query" && op.name === "GetProfile"));
   assert.ok(adv.realtimeEvents.some((ev) => ev.event === "order_updated" && ev.transport === "socketio"));
   assert.ok(adv.trackers.some((t) => t.name === "Google Analytics 4"));
+  const tracker = adv.trackers.find((t) => t.name === "Google Analytics 4");
+  assert.equal(tracker?.line, 6);
+  assert.match(tracker?.context ?? "", /gtag\("config"/);
 });
 
 test("searchFetchedBodies and checkLibraryAdvisories work accurately", () => {
@@ -316,6 +319,14 @@ test("searchFetchedBodies and checkLibraryAdvisories work accurately", () => {
   assert.equal(adv.length, 1);
   assert.equal(adv[0].library, "jQuery");
   assert.ok(adv[0].advisory !== null);
+});
+
+test("unversioned library resource names are surfaced as hints, not advisories", () => {
+  const hints = findUnversionedLibraryHints([
+    { url: "https://example.test/vendor/jquery.js" },
+    { url: "https://example.test/assets/app.js" },
+  ]);
+  assert.deepEqual(hints.map((hint) => hint.library), ["jQuery"]);
 });
 
 test("posture helpers grade headers, extract origins, audit a11y, and parse SEO", () => {
@@ -606,6 +617,7 @@ test("traceCodeFlow captures calls, behaviors, and shared variable writer->reade
   assert.ok(login);
   assert.ok(login.exported);
   assert.ok(login.calls.includes("renderHeader"));
+  assert.ok(login.callSites.some((site) => site.callee === "renderHeader" && site.line === 7));
   assert.ok(login.behaviors.includes("calls-api"));
   assert.ok(login.behaviors.includes("reads-input"));
   const header = graph.functions.find((f) => f.name === "renderHeader");

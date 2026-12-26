@@ -1,6 +1,6 @@
 import type { CrawlResult } from "../discovery/crawler.ts";
 
-export type EvidenceKind = "route" | "resource" | "endpoint" | "finding" | "technology" | "source" | "component";
+export type EvidenceKind = "route" | "resource" | "endpoint" | "finding" | "technology" | "tracker" | "source" | "component";
 export type EvidenceConfidence = "observed" | "inferred" | "reconstructed" | "partial" | "unavailable";
 
 export interface EvidenceRecord {
@@ -50,6 +50,12 @@ export function buildEvidenceIndex(crawl: CrawlResult, technologies: readonly { 
     id: `technology:${technology.name}`, kind: "technology", title: technology.name, location: null,
     source: technology.evidence.join("; "), confidence: technology.confidence, detail: technology.category, links: [],
   });
+  for (const tracker of crawl.trackers ?? []) add({
+    id: `tracker:${tracker.name}:${tracker.sourceUrl}`, kind: "tracker", title: tracker.name,
+    location: tracker.sourceUrl, source: tracker.sourceUrl, confidence: tracker.confidence ?? "inferred",
+    detail: `${tracker.category} · ${tracker.evidence}${tracker.line ? ` · line ${tracker.line}` : ""}`,
+    links: [`resource:${tracker.sourceUrl}`],
+  });
   for (const map of crawl.sourceMaps ?? []) {
     for (const source of map.sources) {
       const id = `source:${map.mapUrl}:${source}`;
@@ -60,7 +66,7 @@ export function buildEvidenceIndex(crawl: CrawlResult, technologies: readonly { 
   return records;
 }
 
-export interface ArchitectureEdge { from: string; to: string; kind: "route-resource" | "resource-endpoint" | "resource-component"; confidence: EvidenceConfidence }
+export interface ArchitectureEdge { from: string; to: string; kind: "route-resource" | "resource-endpoint" | "resource-component" | "resource-tracker"; confidence: EvidenceConfidence }
 
 export function buildArchitectureMap(records: readonly EvidenceRecord[]): { nodes: EvidenceRecord[]; edges: ArchitectureEdge[] } {
   const ids = new Set(records.map((record) => record.id));
@@ -68,7 +74,7 @@ export function buildArchitectureMap(records: readonly EvidenceRecord[]): { node
   for (const record of records) {
     for (const target of record.links) {
       if (!ids.has(target)) continue;
-      const kind = record.kind === "endpoint" ? "resource-endpoint" : record.kind === "component" ? "resource-component" : "route-resource";
+      const kind = record.kind === "endpoint" ? "resource-endpoint" : record.kind === "component" ? "resource-component" : record.kind === "tracker" ? "resource-tracker" : "route-resource";
       edges.push({ from: target, to: record.id, kind, confidence: record.confidence });
     }
   }

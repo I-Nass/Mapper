@@ -1,24 +1,28 @@
 import { useMemo, useState } from "react";
 
 import { auditAccessibility, extractSeoMetadata } from "../../core/exposure/posture.ts";
-import { checkLibraryAdvisories } from "../../core/technology/advisories.ts";
+import { checkLibraryAdvisories, findUnversionedLibraryHints } from "../../core/technology/advisories.ts";
 import { detectTechnologies } from "../../core/technology/detect.ts";
 import { parseSignaturePack } from "../../core/technology/signaturePack.ts";
 import type { Signature } from "../../core/technology/signatures.ts";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
+import type { TrackerMatch } from "../../core/discovery/parseJsAdvanced.ts";
 import type { ScanResult } from "../scanBrowser.ts";
 import type { SessionView } from "../session.ts";
 import { buildEvidenceIndex } from "../../core/evidence/index.ts";
+import { SourceContextDrawer } from "../components/SourceContextDrawer.tsx";
 
 interface TechnologyProps {
   session: SessionView | null;
   result: ScanResult | null;
   crawl?: CrawlResult | null;
+  onOpenCodeFlow?: (query: string) => void;
 }
 
-export function Technology({ session, result, crawl = null }: TechnologyProps) {
+export function Technology({ session, result, crawl = null, onOpenCodeFlow }: TechnologyProps) {
   const [extraSignatures, setExtraSignatures] = useState<Signature[]>([]);
   const [packNote, setPackNote] = useState<string | null>(null);
+  const [selectedTracker, setSelectedTracker] = useState<TrackerMatch | null>(null);
 
   const matches = useMemo(() => {
     if (result === null && crawl === null) {
@@ -61,6 +65,7 @@ export function Technology({ session, result, crawl = null }: TechnologyProps) {
     () => checkLibraryAdvisories(crawl?.resources ?? result?.resources ?? [], crawl?.bodies ?? {}),
     [crawl, result],
   );
+  const libraryHints = useMemo(() => findUnversionedLibraryHints(crawl?.resources ?? result?.resources ?? [], advisories), [crawl, result, advisories]);
 
   const primaryHtml = useMemo(() => {
     if (result?.html) return result.html;
@@ -136,7 +141,7 @@ export function Technology({ session, result, crawl = null }: TechnologyProps) {
 
           <h2>Library Versions &amp; Advisories ({advisories.length})</h2>
           {advisories.length === 0 ? (
-            <p className="panel-note">No versioned library patterns matched.</p>
+            <p className="panel-note">No versioned library patterns matched in captured resources. This is not evidence that no vulnerable dependencies exist.</p>
           ) : (
             <ul className="result-list">
               {advisories.map((adv) => (
@@ -153,6 +158,13 @@ export function Technology({ session, result, crawl = null }: TechnologyProps) {
               ))}
             </ul>
           )}
+          <p className="panel-note">Offline advisory rules: small built-in rule set; results are not a complete dependency or CVE audit.</p>
+          <h3>Library resource hints without a version ({libraryHints.length})</h3>
+          {libraryHints.length === 0 ? <p className="panel-note">No unversioned library names were recognized in resource paths.</p> : (
+            <ul className="result-list">
+              {libraryHints.map((hint) => <li key={`${hint.library}:${hint.sourceUrl}`}><strong>{hint.library}</strong><p className="panel-note">Resource-name hint only; version not identified · <span className="cell-url">{hint.sourceUrl}</span></p></li>)}
+            </ul>
+          )}
 
           <h2>Third-Party Trackers &amp; SaaS ({trackers.length})</h2>
           {trackers.length === 0 ? (
@@ -163,12 +175,27 @@ export function Technology({ session, result, crawl = null }: TechnologyProps) {
                 <li key={t.name}>
                   <span className="kind-badge">{t.category}</span> <strong>{t.name}</strong>
                   <p className="panel-note">
-                    Evidence: {t.evidence} · <span className="cell-url">{t.sourceUrl}</span>
+                    Signature: {t.evidence} · {t.confidence ?? "inferred"} evidence{t.line ? ` · line ${t.line}` : ""} · <span className="cell-url">{t.sourceUrl}</span>
                   </p>
+                  {t.matchedText ? <p className="panel-note">Matched text: <code>{t.matchedText}</code></p> : null}
+                  {t.context ? <details><summary>Detection context</summary><pre className="encoding-decoder-output">{t.context}</pre></details> : null}
+                  <p className="panel-note">Evidence record: <code>{evidenceIndex.find((entry) => entry.id === `tracker:${t.name}:${t.sourceUrl}`)?.id ?? "not indexed"}</code></p>
+                  <button type="button" className="button button-secondary" onClick={() => setSelectedTracker(t)}>Inspect source and trace</button>
                 </li>
               ))}
             </ul>
           )}
+
+          {selectedTracker ? (
+            <SourceContextDrawer
+              sourceUrl={selectedTracker.sourceUrl}
+              body={crawl?.bodies?.[selectedTracker.sourceUrl] ?? null}
+              targetLine={selectedTracker.line ?? null}
+              highlightText={selectedTracker.matchedText ?? selectedTracker.evidence}
+              onClose={() => setSelectedTracker(null)}
+              onTraceCodeFlow={onOpenCodeFlow}
+            />
+          ) : null}
 
           <h2>Accessibility &amp; SEO Audit</h2>
           {a11yIssues.length === 0 ? (

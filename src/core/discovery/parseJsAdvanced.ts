@@ -20,6 +20,10 @@ export interface TrackerMatch {
   category: "analytics" | "tag-manager" | "chat" | "payments" | "monitoring";
   evidence: string;
   sourceUrl: string;
+  line?: number;
+  matchedText?: string;
+  context?: string;
+  confidence?: "inferred";
 }
 
 export interface AdvancedJsAnalysis {
@@ -108,13 +112,20 @@ export function analyseJsAdvanced(text: string, sourceUrl: string): AdvancedJsAn
   }
 
   for (const rule of TRACKER_RULES) {
-    if (rule.pattern.test(text) && !trackerKeys.has(rule.name)) {
+    const match = rule.pattern.exec(text);
+    if (match && !trackerKeys.has(rule.name)) {
       trackerKeys.add(rule.name);
+      const index = match.index;
+      const line = text.slice(0, index).split("\n").length;
       trackers.push({
         name: rule.name,
         category: rule.category,
         evidence: rule.evidence,
         sourceUrl,
+        line,
+        matchedText: match[0].slice(0, 180),
+        context: text.slice(Math.max(0, index - 180), Math.min(text.length, index + match[0].length + 220)).replace(/\s+/g, " ").trim(),
+        confidence: "inferred",
       });
     }
   }

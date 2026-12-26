@@ -14,13 +14,16 @@ test("evidence index assigns stable ids and links route, resource, endpoint, fin
     findings: [{ category: "exposure", severity: "low", title: "Public config", detail: null, evidence: "sample", redacted: false, reveal: null, sourceUrl: "https://example.test/app.js" }],
     checks: [], blocked: [], errors: [],
     endpoints: [{ url: "/api/admin", method: "GET", kind: "api", sourceUrl: "https://example.test/app.js", evidence: "fetch call" }],
+    trackers: [{ name: "Sentry", category: "monitoring", evidence: "Sentry.init", sourceUrl: "https://example.test/app.js", line: 9, matchedText: "Sentry.init(", context: "Sentry.init({})", confidence: "inferred" }],
     sourceMaps: [{ mapUrl: "https://example.test/app.js.map", sources: ["src/Admin.tsx"], components: [], routes: [] }],
   };
   const index = buildEvidenceIndex(crawl, [{ name: "React", category: "framework", confidence: "observed", evidence: ["ReactDOM marker"] }]);
   assert.ok(index.some((record) => record.id === "route:/admin"));
   assert.ok(index.some((record) => record.id === "technology:React"));
+  assert.ok(index.some((record) => record.id === "tracker:Sentry:https://example.test/app.js"));
   assert.equal(index.find((record) => record.kind === "source")?.confidence, "reconstructed");
   const map = buildArchitectureMap(index);
   assert.ok(map.edges.some((edge) => edge.from === "route:/admin" && edge.to === "resource:https://example.test/app.js"));
   assert.ok(map.edges.some((edge) => edge.kind === "resource-endpoint"));
+  assert.ok(map.edges.some((edge) => edge.kind === "resource-tracker"));
 });

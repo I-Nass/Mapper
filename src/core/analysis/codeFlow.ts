@@ -26,6 +26,7 @@ export interface FunctionNode {
   line: number;
   exported: boolean;
   calls: string[];
+  callSites: Array<{ callee: string; line: number }>;
   calledBy: string[];
   reads: string[];
   writes: string[];
@@ -241,6 +242,7 @@ export function traceCodeFlow(bodies: Record<string, string>, focusQuery?: strin
   const nodes: FunctionNode[] = rawFunctions.map((fn) => {
     const inner = fn.body.slice(1, -1);
     const calls = new Set<string>();
+    const callSites: Array<{ callee: string; line: number }> = [];
     const writes = new Set<string>();
     const reads = new Set<string>();
 
@@ -249,6 +251,7 @@ export function traceCodeFlow(bodies: Record<string, string>, focusQuery?: strin
       const callee = match[1] ?? "";
       if (callee && callee !== fn.name && allNames.has(callee)) {
         calls.add(callee);
+        callSites.push({ callee, line: fn.line + lineNumberAt(inner, match.index) - 1 });
       }
     }
 
@@ -291,6 +294,7 @@ export function traceCodeFlow(bodies: Record<string, string>, focusQuery?: strin
       line: fn.line,
       exported: fn.exported,
       calls: [...calls],
+      callSites,
       calledBy: [],
       reads: [...reads],
       writes: [...writes],

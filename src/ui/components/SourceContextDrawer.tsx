@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { prettyPrintJs } from "../../core/analysis/prettyJs.ts";
+import { detectSourceLanguage, formatSource, type SourceLanguage } from "../../core/analysis/formatSource.ts";
 import { CopyButton } from "./CopyButton.tsx";
 
 interface SourceContextDrawerProps {
@@ -32,7 +32,8 @@ export function SourceContextDrawer({
   onTraceCodeFlow,
 }: SourceContextDrawerProps) {
   const isSourceMapEntry = sourceUrl.includes(".map#");
-  const isJsLike = /\.(?:js|mjs|cjs|jsx|ts|tsx)(?:[?#]|$)/i.test(sourceUrl) || isSourceMapEntry;
+  const detectedLanguage = useMemo(() => body ? detectSourceLanguage(sourceUrl, body) : "plain", [sourceUrl, body]);
+  const isJsLike = detectedLanguage === "javascript" || isSourceMapEntry;
   const isMinified = useMemo(() => {
     if (!body || isSourceMapEntry) return false;
     const lines = body.split("\n");
@@ -40,19 +41,28 @@ export function SourceContextDrawer({
   }, [body, isSourceMapEntry]);
 
   const [pretty, setPretty] = useState<boolean>(isMinified);
+  const [language, setLanguage] = useState<SourceLanguage>("auto");
   const [search, setSearch] = useState<string>("");
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setPretty(isMinified);
+    setLanguage("auto");
     setSearch("");
   }, [sourceUrl, isMinified]);
 
-  const displayText = useMemo(() => {
-    if (!body) return null;
-    if (pretty && isJsLike) return prettyPrintJs(body, 60_000);
-    return body.slice(0, 60_000);
-  }, [body, pretty, isJsLike]);
+  const formattedResult = useMemo(() => {
+    if (!body) return { text: null, error: null as string | null };
+    if (pretty) {
+      try {
+        return { text: formatSource(body, language), error: null as string | null };
+      } catch (error) {
+        return { text: body.slice(0, 60_000), error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+    return { text: body.slice(0, 60_000), error: null as string | null };
+  }, [body, pretty, language]);
+  const displayText = formattedResult.text;
 
   const lines = useMemo(() => (displayText ? displayText.split("\n") : []), [displayText]);
 
@@ -154,11 +164,25 @@ export function SourceContextDrawer({
               Jump to match
             </button>
           ) : null}
-          {isJsLike ? (
-            <label className="structure-filter">
-              <input type="checkbox" checked={pretty} onChange={(e) => setPretty(e.target.checked)} />
-              Pretty-print JS
-            </label>
+          {body ? (
+            <>
+              <label className="structure-filter">
+                Format as{" "}
+                <select aria-label="Source format language" value={language} onChange={(event) => setLanguage(event.target.value as SourceLanguage)}>
+                  <option value="auto">Auto ({detectedLanguage})</option>
+                  <option value="javascript">JS / TS</option>
+                  <option value="json">JSON</option>
+                  <option value="css">CSS</option>
+                  <option value="html">HTML / XML</option>
+                  <option value="graphql">GraphQL</option>
+                  <option value="plain">Plain text</option>
+                </select>
+              </label>
+              <label className="structure-filter">
+                <input type="checkbox" checked={pretty} onChange={(e) => setPretty(e.target.checked)} />
+                Format source
+              </label>
+            </>
           ) : null}
           {onTraceCodeFlow && isJsLike ? (
             <button
@@ -178,6 +202,9 @@ export function SourceContextDrawer({
       {displayText === null ? (
         <p className="panel-note">File body not retained in memory for this resource.</p>
       ) : (
+        <>
+        {formattedResult.error ? <p className="field-error" role="status">{formattedResult.error}</p> : null}
+        <p className="panel-note">{pretty ? `Formatted best-effort as ${language === "auto" ? detectedLanguage : language}.` : "Raw captured text."} Formatted line numbers may differ from original source locations.</p>
         <div ref={containerRef} className="code-preview ctx-code-box">
           {lines.slice(0, 1200).map((line, i) => {
             const lineNum = i + 1;
@@ -195,6 +222,7 @@ export function SourceContextDrawer({
             );
           })}
         </div>
+        </>
       )}
     </div>
   );

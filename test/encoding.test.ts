@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { decodeEncodedValue } from "../src/core/analysis/encoding.ts";
+import { decodeEncodedValue, detectEncodings } from "../src/core/analysis/encoding.ts";
 
 test("decodes Base64, Base64URL, hex, URL and common HTML entities", () => {
   assert.equal(decodeEncodedValue("base64", "SGVsbG8g4pyT"), "Hello ✓");
@@ -26,4 +26,11 @@ test("rejects malformed values and input over the decoder limit", () => {
   assert.throws(() => decodeEncodedValue("url", "%zz"), URIError);
   assert.throws(() => decodeEncodedValue("jwt", "only-one-part"), /at least header and payload/);
   assert.throws(() => decodeEncodedValue("base64", "x".repeat(100_001)), /100 KB/);
+});
+
+test("decodes Unicode escapes and suggests common encodings without claiming verification", () => {
+  assert.equal(decodeEncodedValue("unicode", "hello\\u0020\\u{1F512}\\x21"), "hello 🔒!");
+  const detected = detectEncodings("eyJhbGciOiJub25lIn0.eyJzdWIiOiJhIn0.signature");
+  assert.equal(detected.candidates[0]?.kind, "jwt");
+  assert.equal(detectEncodings("a".repeat(64)).hashHint?.includes("SHA-256"), true);
 });

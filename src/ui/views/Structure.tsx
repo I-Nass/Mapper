@@ -766,7 +766,7 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
                             </div>
                           ) : null}
                           {fn.calls.length > 0 ? (
-                            <p className="panel-note">Calls → {fn.calls.join(", ")}</p>
+                            <p className="panel-note">Static call candidates → {fn.callSites.map((site) => `${site.callee} (line ${site.line})`).join(", ")}</p>
                           ) : null}
                           {fn.calledBy.length > 0 ? (
                             <p className="panel-note">Called by ← {fn.calledBy.join(", ")}</p>

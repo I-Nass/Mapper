@@ -10,6 +10,22 @@ export interface LibraryVersionMatch {
   severity: "info" | "low" | "medium" | "high";
 }
 
+export interface UnversionedLibraryMatch {
+  library: string;
+  sourceUrl: string;
+}
+
+const LIBRARY_RESOURCE_HINTS: ReadonlyArray<{ library: string; pattern: RegExp }> = [
+  { library: "jQuery", pattern: /(?:^|[/@_-])jquery(?:[./@_-]|$)/i },
+  { library: "Lodash", pattern: /(?:^|[/@_-])lodash(?:[./@_-]|$)/i },
+  { library: "AngularJS", pattern: /(?:^|[/@_-])angular(?:\.min)?\.js(?:[?#]|$)/i },
+  { library: "Bootstrap", pattern: /(?:^|[/@_-])bootstrap(?:[./@_-]|$)/i },
+  { library: "Moment.js", pattern: /(?:^|[/@_-])moment(?:[./@_-]|$)/i },
+  { library: "React", pattern: /(?:^|[/@_-])react(?:-dom)?(?:[./@_-]|$)/i },
+  { library: "Vue", pattern: /(?:^|[/@_-])vue(?:\.runtime)?(?:[./@_-]|$)/i },
+  { library: "Svelte", pattern: /(?:^|[/@_-])svelte(?:[./@_-]|$)/i },
+];
+
 interface AdvisoryRule {
   library: string;
   urlPattern: RegExp;
@@ -103,4 +119,24 @@ export function checkLibraryAdvisories(
   }
 
   return matches;
+}
+
+/** Resource-name clues only; these matches do not establish a dependency or vulnerable version. */
+export function findUnversionedLibraryHints(
+  resources: ReadonlyArray<{ url: string }>,
+  versioned: readonly LibraryVersionMatch[] = [],
+): UnversionedLibraryMatch[] {
+  const versionedSources = new Set(versioned.map((entry) => `${entry.library}:${entry.sourceUrl}`));
+  const seen = new Set<string>();
+  const hints: UnversionedLibraryMatch[] = [];
+  for (const resource of resources) {
+    for (const rule of LIBRARY_RESOURCE_HINTS) {
+      if (!rule.pattern.test(resource.url) || versionedSources.has(`${rule.library}:${resource.url}`)) continue;
+      const key = `${rule.library}:${resource.url}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      hints.push({ library: rule.library, sourceUrl: resource.url });
+    }
+  }
+  return hints;
 }
