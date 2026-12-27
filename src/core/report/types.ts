@@ -19,6 +19,7 @@ export interface ReportDecision {
 }
 
 export interface ReportArtifacts {
+  annotations?: Array<{ evidenceId: string; note: string; updatedAt?: string }>;
   routes: Array<{ path: string; observed: boolean; confidence: string; source?: string }>;
   resources: Array<{ url: string; kind: string; bytes?: number | null; sha256?: string | null }>;
   endpoints?: Array<{ url: string; method: string; kind: string; sourceUrl?: string; evidence?: string }>;

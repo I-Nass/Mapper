@@ -23,6 +23,7 @@ import { Design } from "./views/Design.tsx";
 import { Visual } from "./views/Visual.tsx";
 import { loadSessions, saveSessions, type SessionView } from "./session.ts";
 import type { RoleScanProfile } from "./roleProfiles.ts";
+import { refetchResource } from "./resourceRefetch.ts";
 
 function storageOrNull(): Storage | null {
   try {
@@ -270,6 +271,29 @@ export function App() {
     })();
   }
 
+  async function handleRefetchResource(url: string, maxResponseBytes: number): Promise<void> {
+    if (!session) throw new Error("No active session is selected.");
+    const last = lastStartRef.current;
+    const auth = last?.next.sessionId === session.sessionId ? last.auth : undefined;
+    const refreshed = await refetchResource({
+      url,
+      localScope: session.localScopeEnabled,
+      localScopeReason: session.localScopeReason,
+      headers: auth?.headers,
+      cookies: auth?.cookies,
+      maxResponseBytes,
+    });
+    setCrawlResult((current) => {
+      if (!current) return current;
+      const prior = current.resources.find((entry) => entry.url === url);
+      const resources = prior
+        ? current.resources.map((entry) => entry.url === url ? { ...entry, contentType: refreshed.contentType, bytes: refreshed.bytes } : entry)
+        : [...current.resources, { url, kind: "other" as const, contentType: refreshed.contentType, bytes: refreshed.bytes, sha256: null }];
+      return { ...current, bodies: { ...(current.bodies ?? {}), [url]: refreshed.body }, resources };
+    });
+    if (refreshed.status < 200 || refreshed.status >= 400) throw new Error(`Refetch returned HTTP ${refreshed.status}; the response body was captured for review.`);
+  }
+
   function handleOpen(entry: SessionView) {
     setSession(entry);
     setBrowserScope(entry);
@@ -351,6 +375,7 @@ export function App() {
             sessions={sessions}
             codeFlowRequest={codeFlowRequest}
             onRoleSubscan={handleRoleSubscan}
+            onRefetchResource={handleRefetchResource}
           />
         ) : null}
         {tab === "visual" ? (
@@ -364,12 +389,13 @@ export function App() {
             crawl={crawlResult}
             scanning={scanning}
             onOpenCodeFlow={handleOpenCodeFlow}
+            onRefetchResource={handleRefetchResource}
           />
         ) : null}
         {tab === "endpoints" ? (
           <Endpoints session={session} crawl={crawlResult} scanning={scanning} onOpenCodeFlow={handleOpenCodeFlow} />
         ) : null}
-        {tab === "technology" ? <Technology session={session} result={scanResult} crawl={crawlResult} onOpenCodeFlow={handleOpenCodeFlow} /> : null}
+        {tab === "technology" ? <Technology session={session} result={scanResult} crawl={crawlResult} onOpenCodeFlow={handleOpenCodeFlow} onRefetchResource={handleRefetchResource} /> : null}
         {tab === "design" ? <Design session={session} result={scanResult} crawl={crawlResult} /> : null}
         {tab === "findings" ? (
           <SessionPanel
@@ -379,6 +405,7 @@ export function App() {
             crawl={crawlResult}
             scanning={scanning}
             onOpenCodeFlow={handleOpenCodeFlow}
+            onRefetchResource={handleRefetchResource}
           />
         ) : null}
         {tab === "history" ? (

@@ -90,6 +90,9 @@ export function renderHtmlReport(input: ReportInput, now: Date = new Date()): st
       : artifacts.reconstructions
           .map((entry) => `          <tr>${cell(entry.route)}${cell(entry.classification)}${cell(entry.device ?? "")}</tr>`)
           .join("\n");
+  const annotationRowsHtml = artifacts?.annotations?.length
+    ? artifacts.annotations.map((annotation) => `          <tr>${cell(annotation.evidenceId)}${cell(annotation.note)}${cell(annotation.updatedAt ?? "")}</tr>`).join("\n")
+    : `          <tr><td colspan="3">No analyst annotations recorded.</td></tr>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -133,6 +136,8 @@ ${scopeRows}
     </section>
 
     <section id="endpoints"><h2>Discovered endpoints</h2><table><thead><tr><th scope="col">Method</th><th scope="col">Endpoint</th><th scope="col">Kind</th><th scope="col">Source</th></tr></thead><tbody>${endpointRowsHtml}</tbody></table></section>
+
+    <section id="annotations"><h2>Evidence annotations</h2><table><thead><tr><th scope="col">Evidence ID</th><th scope="col">Annotation</th><th scope="col">Updated</th></tr></thead><tbody>${annotationRowsHtml}</tbody></table></section>
 
     <section id="trackers"><h2>Third-party integrations</h2><table><thead><tr><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Source</th><th scope="col">Line</th></tr></thead><tbody>${trackerRowsHtml}</tbody></table></section>
 

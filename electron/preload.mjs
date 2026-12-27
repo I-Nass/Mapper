@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return () => ipcRenderer.removeListener("mapper:crawl-progress", handler);
   },
   fetchRoute: (payload) => ipcRenderer.invoke("mapper:fetch-route", payload),
+  fetchResource: (payload) => ipcRenderer.invoke("mapper:fetch-resource", payload),
   saveArtifacts: (payload) => ipcRenderer.invoke("mapper:save-artifacts", payload),
   captureAuth: (payload) => ipcRenderer.invoke("mapper:capture-auth", payload),
   whiteboxCorrelate: (payload) => ipcRenderer.invoke("mapper:whitebox-correlate", payload),

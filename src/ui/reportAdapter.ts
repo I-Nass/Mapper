@@ -31,8 +31,9 @@ export function reportInputFromSession(session: SessionView): ReportInput {
   };
 }
 
-export function artifactsFromStored(stored: SessionArtifacts): ReportArtifacts {
+export function artifactsFromStored(stored: SessionArtifacts, annotations: readonly { evidence_id: string; note: string; updated_at: string | Date }[] = []): ReportArtifacts {
   return {
+    annotations: annotations.map((entry) => ({ evidenceId: entry.evidence_id, note: entry.note, updatedAt: entry.updated_at instanceof Date ? entry.updated_at.toISOString() : String(entry.updated_at) })),
     routes: stored.routes.map((route) => ({
       path: route.path,
       observed: route.observed,
@@ -74,7 +75,7 @@ export function artifactsFromStored(stored: SessionArtifacts): ReportArtifacts {
 /** Build a report input from the database rows of one stored session. */
 export function reportInputFromDatabase(
   session: SessionView,
-  stored: { decisions: readonly ScopeDecisionRow[]; artifacts: SessionArtifacts },
+  stored: { decisions: readonly ScopeDecisionRow[]; artifacts: SessionArtifacts; annotations?: readonly { evidence_id: string; note: string; updated_at: string | Date }[] },
 ): ReportInput {
   return {
     ...reportInputFromSession(session),
@@ -90,7 +91,7 @@ export function reportInputFromDatabase(
           ? decision.evaluated_at.toISOString()
           : String(decision.evaluated_at),
     })),
-    artifacts: artifactsFromStored(stored.artifacts),
+    artifacts: artifactsFromStored(stored.artifacts, stored.annotations ?? []),
   };
 }
 

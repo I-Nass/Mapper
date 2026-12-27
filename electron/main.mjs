@@ -205,6 +205,10 @@ ipcMain.handle("mapper:fetch-route", (_event, payload) =>
   runCli(coreScript("visual", "routeCli.ts"), payload),
 );
 
+ipcMain.handle("mapper:fetch-resource", (_event, payload) =>
+  runCli(coreScript("net", "resourceCli.ts"), payload),
+);
+
 ipcMain.handle("mapper:save-artifacts", (_event, payload) => {
   const script = coreScript("db", "saveArtifactsCli.ts");
   return new Promise((resolve, reject) => {

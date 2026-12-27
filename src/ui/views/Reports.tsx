@@ -17,6 +17,7 @@ import { compareSessionSnapshots, type SnapshotDiff } from "../../core/db/histor
 import { reportFileName, reportInputFromDatabase, reportInputFromSession } from "../reportAdapter.ts";
 import { formatTime, type SessionView } from "../session.ts";
 import { readSavedView, writeSavedView } from "../savedViews.ts";
+import { listEvidenceAnnotations } from "../../core/db/evidenceAnnotations.ts";
 
 interface ReportsProps {
   sessions: readonly SessionView[];
@@ -51,6 +52,7 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
   const [stored, setStored] = useState<{
     decisions: ScopeDecisionRow[];
     artifacts: SessionArtifacts;
+    annotations: Awaited<ReturnType<typeof listEvidenceAnnotations>>;
   } | null>(null);
 
   useEffect(() => {
@@ -66,12 +68,13 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
     void (async () => {
       try {
         const db = await getDatabase();
-        const [decisions, artifacts] = await Promise.all([
+        const [decisions, artifacts, annotations] = await Promise.all([
           listScopeDecisions(db, dbSessionId),
           loadSessionArtifacts(db, dbSessionId),
+          listEvidenceAnnotations(db, dbSessionId),
         ]);
         if (active) {
-          setStored({ decisions, artifacts });
+          setStored({ decisions, artifacts, annotations });
         }
       } catch (error) {
         console.warn("Mapper could not load the stored report rows.", error);
@@ -205,6 +208,7 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
           ...finding,
           detail: redactText(finding.detail), evidence: redactText(finding.evidence), note: redactText(finding.note ?? null),
         })),
+        annotations: stored.annotations.map((annotation) => ({ evidenceId: annotation.evidence_id, note: redactText(annotation.note) ?? "", updatedAt: annotation.updated_at })),
       },
       limits: ["Response bodies, cookies, authentication headers, and screenshot bytes are excluded.", "Findings are evidence leads and should be reviewed against their source context."],
     };

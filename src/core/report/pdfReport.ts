@@ -86,6 +86,9 @@ export function renderPdfReport(input: ReportInput, now: Date = new Date()): Uin
         lines.push({ text: `${finding.severity} ${finding.title} (${finding.category})`, size: 10 });
       }
     }
+    lines.push({ text: "Evidence annotations", size: 14, bold: true, spaceBefore: 18 });
+    if (!input.artifacts.annotations?.length) lines.push({ text: "No analyst annotations recorded.", size: 10 });
+    else for (const annotation of input.artifacts.annotations) lines.push({ text: `${annotation.evidenceId}: ${annotation.note}`, size: 10 });
   }
 
   lines.push({ text: `Policy version ${scope.policyVersion}.`, size: 10, spaceBefore: 18 });

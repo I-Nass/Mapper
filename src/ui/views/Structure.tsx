@@ -39,6 +39,7 @@ interface StructureProps {
   onSelect: (route: string) => void;
   codeFlowRequest?: { query: string; nonce: number } | null;
   onRoleSubscan?: (profile: RoleScanProfile, reuseAuthentication: boolean) => void;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
   sessions?: SessionView[];
 }
 
@@ -93,7 +94,7 @@ function SearchChip({
   );
 }
 
-export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest = null, onRoleSubscan, sessions = [] }: StructureProps) {
+export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest = null, onRoleSubscan, onRefetchResource, sessions = [] }: StructureProps) {
   const savedStructure = readSavedView(`structure:${session?.sessionId ?? "global"}`, { view: "tree" as const, selected: null as string | null, hideAssets: false, hideInternals: true, flowFilter: "", flowDepth: 1, flowFocusId: null as string | null, flowDirection: "both" as const, flowMode: "javascript" as const, flowGroup: "none" as const, flowResourceFilter: "all", flowSelectedResource: null as string | null, compareSessionId: "", groupBy: "hierarchy" as const, search: EMPTY_SEARCH });
   const [view, setView] = useState<"tree" | "graph" | "3d" | "origins" | "codeflow" | "architecture">(savedStructure.view);
   const [groupBy, setGroupBy] = useState<"hierarchy" | "confidence" | "source">(savedStructure.groupBy);
@@ -328,7 +329,7 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
         sessionId: session?.sessionId ?? null,
         nodes,
         edges,
-        sourceExcerpts: nodes.map((node) => ({ url: node.url, excerpt: (crawl?.bodies?.[node.url] ?? "").slice(0, 12_000) })).filter((entry) => entry.excerpt),
+        sourceExcerpts: nodes.map((node) => ({ url: node.url, excerpt: crawl?.bodies?.[node.url] ?? "" })).filter((entry) => entry.excerpt),
         findings: (crawl?.findings ?? []).filter((finding) => nodes.some((node) => finding.sourceUrl && (node.url === finding.sourceUrl || node.url.startsWith(`${finding.sourceUrl}#`) || finding.sourceUrl.startsWith(`${node.url}#`)))),
       };
       if ((format as string) === "bundle") {
@@ -372,7 +373,7 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
     const filename = `mapper-codeflow-${focusSlug}-${session?.sessionId ?? "current"}.${format}`;
     if ((format as string) === "bundle") {
       const urls = new Set(functions.map((fn) => fn.sourceUrl));
-      const evidenceBundle = { generatedAt: new Date().toISOString(), sessionId: session?.sessionId ?? null, graph: focusedGraph, sourceExcerpts: [...urls].map((url) => ({ url, excerpt: (crawl?.bodies?.[url] ?? "").slice(0, 12_000) })), findings: (crawl?.findings ?? []).filter((finding) => finding.sourceUrl && urls.has(finding.sourceUrl)) };
+      const evidenceBundle = { generatedAt: new Date().toISOString(), sessionId: session?.sessionId ?? null, graph: focusedGraph, sourceExcerpts: [...urls].map((url) => ({ url, excerpt: crawl?.bodies?.[url] ?? "" })).filter((entry) => entry.excerpt), findings: (crawl?.findings ?? []).filter((finding) => finding.sourceUrl && urls.has(finding.sourceUrl)) };
       downloadFile(`mapper-evidence-bundle-${focusSlug}-${session?.sessionId ?? "current"}.json`, [JSON.stringify(evidenceBundle, null, 2)], "application/json;charset=utf-8");
       return;
     }
@@ -900,6 +901,7 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
                       highlightText={flowSource.name}
                       onClose={() => setFlowSource(null)}
                       onTraceCodeFlow={(query) => setFlowFilter(query)}
+                      onRefetchResource={onRefetchResource}
                     />
                   ) : null}
                   {codeFlow && codeFlow.sharedVariables.length > 0 ? (

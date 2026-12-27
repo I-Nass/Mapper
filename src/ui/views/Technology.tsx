@@ -18,9 +18,10 @@ interface TechnologyProps {
   result: ScanResult | null;
   crawl?: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
 }
 
-export function Technology({ session, result, crawl = null, onOpenCodeFlow }: TechnologyProps) {
+export function Technology({ session, result, crawl = null, onOpenCodeFlow, onRefetchResource }: TechnologyProps) {
   const [extraSignatures, setExtraSignatures] = useState<Signature[]>([]);
   const [packNote, setPackNote] = useState<string | null>(null);
   const [selectedTracker, setSelectedTracker] = useState<TrackerMatch | null>(null);
@@ -196,6 +197,7 @@ export function Technology({ session, result, crawl = null, onOpenCodeFlow }: Te
               highlightText={selectedTracker.matchedText ?? selectedTracker.evidence}
               onClose={() => setSelectedTracker(null)}
               onTraceCodeFlow={onOpenCodeFlow}
+              onRefetchResource={onRefetchResource}
             />
           ) : null}
 

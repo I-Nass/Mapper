@@ -1,5 +1,15 @@
 import type { Database } from "./migrate.ts";
 
+export interface StoredEvidenceAnnotation { evidence_id: string; note: string; updated_at: string | Date }
+
+export async function listEvidenceAnnotations(db: Database, sessionId: string): Promise<StoredEvidenceAnnotation[]> {
+  const result = await db.query<StoredEvidenceAnnotation>(
+    "select evidence_id, note, updated_at from evidence_annotation where session_id = $1 order by evidence_id",
+    [sessionId],
+  );
+  return result.rows;
+}
+
 export async function getEvidenceAnnotation(db: Database, sessionId: string, evidenceId: string): Promise<string | null> {
   const result = await db.query<{ note: string }>(
     "select note from evidence_annotation where session_id = $1 and evidence_id = $2",

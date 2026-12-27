@@ -43,6 +43,7 @@ interface SessionPanelProps {
   crawl?: CrawlResult | null;
   scanning?: boolean;
   onOpenCodeFlow?: (query: string) => void;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
 }
 
 /** A session view. The chip stays visible on every view (Section 25.5). */
@@ -53,6 +54,7 @@ export function SessionView({
   crawl = null,
   scanning = false,
   onOpenCodeFlow,
+  onRefetchResource,
 }: SessionPanelProps) {
   const title = TITLES[view];
   const hasData = result !== null || crawl !== null;
@@ -90,9 +92,9 @@ export function SessionView({
       {!scanning && failure !== null ? <p className="panel-note">Scan failed: {failure}</p> : null}
       {!scanning && hasData ? (
         view === "resources" ? (
-          <ResourcesBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} />
+          <ResourcesBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} onRefetchResource={onRefetchResource} />
         ) : view === "findings" ? (
-          <FindingsBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} />
+          <FindingsBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} onRefetchResource={onRefetchResource} />
         ) : (
           <StructureFallback result={result} crawl={crawl} />
         )
@@ -130,11 +132,13 @@ function ResourcesBody({
   result,
   crawl,
   onOpenCodeFlow,
+  onRefetchResource,
 }: {
   session: SessionRecord;
   result: ScanResult | null;
   crawl: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
 }) {
   const saved = readSavedView(`resources:${session.sessionId}`, { mimeFilter: "all", sizeFilter: "all" as const, duplicatesOnly: false, bodySearch: "", bodyRegex: false, showHeaders: false });
   const [mimeFilter, setMimeFilter] = useState(saved.mimeFilter);
@@ -233,6 +237,7 @@ function ResourcesBody({
             body={previewBody}
             onClose={() => setPreviewUrl(null)}
             onTraceCodeFlow={onOpenCodeFlow}
+            onRefetchResource={onRefetchResource}
           />
         ) : null}
 
@@ -424,11 +429,13 @@ function FindingsBody({
   result,
   crawl,
   onOpenCodeFlow,
+  onRefetchResource,
 }: {
   session: SessionRecord;
   result: ScanResult | null;
   crawl: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
 }) {
   const evidenceIndex = useMemo(() => crawl ? buildEvidenceIndex(crawl) : [], [crawl]);
   const saved = readSavedView(`findings:${session.sessionId}`, { severityFilter: "all" as const, categoryFilter: "all", locationFilter: "", indicatorConfidence: "all" as const });
@@ -721,6 +728,7 @@ function FindingsBody({
           highlightText={inspectContext.highlightText}
           onClose={() => setInspectContext(null)}
           onTraceCodeFlow={onOpenCodeFlow}
+          onRefetchResource={onRefetchResource}
         />
       ) : null}
 

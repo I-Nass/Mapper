@@ -88,6 +88,11 @@ export function renderMarkdownReport(input: ReportInput, template: ReportTemplat
       for (const tracker of artifacts.trackers) lines.push(`| ${tracker.name} | ${tracker.category} | ${tracker.sourceUrl ?? "—"} |`);
       lines.push("");
     }
+    if (artifacts.annotations?.length) {
+      lines.push("### Evidence annotations", "");
+      for (const annotation of artifacts.annotations) lines.push(`- **${annotation.evidenceId}:** ${annotation.note}`);
+      lines.push("");
+    }
   }
 
   if (includeFindings && artifacts !== undefined) {

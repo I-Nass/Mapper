@@ -10,6 +10,7 @@ interface SourceContextDrawerProps {
   highlightText?: string | null;
   onClose: () => void;
   onTraceCodeFlow?: (query: string) => void;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
   truncated?: boolean;
 }
 
@@ -31,6 +32,7 @@ export function SourceContextDrawer({
   highlightText = null,
   onClose,
   onTraceCodeFlow,
+  onRefetchResource,
   truncated = false,
 }: SourceContextDrawerProps) {
   const isSourceMapEntry = sourceUrl.includes(".map#");
@@ -46,6 +48,9 @@ export function SourceContextDrawer({
   const [pretty, setPretty] = useState<boolean>(isMinified);
   const [language, setLanguage] = useState<SourceLanguage>("auto");
   const [search, setSearch] = useState<string>("");
+  const [refetchLimit, setRefetchLimit] = useState(5 * 1024 * 1024);
+  const [refetching, setRefetching] = useState(false);
+  const [refetchStatus, setRefetchStatus] = useState("");
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -147,6 +152,10 @@ export function SourceContextDrawer({
           {effectiveTargetLine ? ` (line ${effectiveTargetLine})` : ""}
         </strong>
         <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
+          {onRefetchResource ? <>
+            <label className="structure-filter">Refetch cap <select aria-label="Refetch response size cap" value={refetchLimit} onChange={(event) => setRefetchLimit(Number(event.target.value))}><option value={5 * 1024 * 1024}>5 MB</option><option value={20 * 1024 * 1024}>20 MB</option></select></label>
+            <button type="button" className="button button-secondary" disabled={refetching} onClick={() => { setRefetching(true); setRefetchStatus("Refetching this resource through the guarded fetch path…"); void onRefetchResource(sourceUrl.split("#")[0], refetchLimit).then(() => setRefetchStatus("Refetch complete. The refreshed body is shown below.")).catch((error: unknown) => setRefetchStatus(error instanceof Error ? error.message : String(error))).finally(() => setRefetching(false)); }}>{refetching ? "Refetching…" : "Refetch resource"}</button>
+          </> : null}
           <input
             type="search"
             className="endpoint-search"
@@ -210,6 +219,7 @@ export function SourceContextDrawer({
           </button>
         </div>
       </div>
+      {refetchStatus ? <p className="panel-note" role="status">{refetchStatus}</p> : null}
       {displayText === null ? (
         <p className="panel-note">File body not retained in memory for this resource.</p>
       ) : (
