@@ -11,6 +11,7 @@ import type { ScanResult } from "../scanBrowser.ts";
 import type { SessionView } from "../session.ts";
 import { buildEvidenceIndex } from "../../core/evidence/index.ts";
 import { SourceContextDrawer } from "../components/SourceContextDrawer.tsx";
+import { EvidenceAnnotation } from "../components/EvidenceAnnotation.tsx";
 
 interface TechnologyProps {
   session: SessionView | null;
@@ -134,6 +135,7 @@ export function Technology({ session, result, crawl = null, onOpenCodeFlow }: Te
                   <strong>{match.name}</strong>{" "}
                   <span className={`confidence-badge confidence-${match.confidence}`}>{match.confidence}</span>
                   <p className="panel-note">{match.category}. Evidence: {match.evidence.join(", ")}. Evidence record: <code>{evidenceIndex.find((entry) => entry.id === `technology:${match.name}`)?.id ?? "not indexed"}</code>.</p>
+                  <EvidenceAnnotation sessionId={session?.dbSessionId} evidenceId={`technology:${match.name}`} />
                 </li>
               ))}
             </ul>

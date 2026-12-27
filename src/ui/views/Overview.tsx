@@ -8,6 +8,7 @@ import type { TabId } from "../components/TopNav.tsx";
 import { getDatabase, getDatabaseRecoveryWarning } from "../db.ts";
 import type { ScanResult } from "../scanBrowser.ts";
 import { formatTime, type SessionView } from "../session.ts";
+import { suggestCoverageRescans } from "../../core/discovery/coverageSuggestions.ts";
 
 interface OverviewProps {
   session: SessionView | null;
@@ -23,6 +24,7 @@ interface OverviewProps {
   onOpenCodeFlow?: (query: string) => void;
   onNavigate: (tab: TabId) => void;
   onOpenSession: (session: SessionView) => void;
+  onRescanSeeds?: (seeds: string[]) => void;
 }
 
 export function Overview({
@@ -39,6 +41,7 @@ export function Overview({
   onOpenCodeFlow,
   onNavigate,
   onOpenSession,
+  onRescanSeeds,
 }: OverviewProps) {
   const recent = [...sessions].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 5);
   const findings = crawl?.findings ?? [];
@@ -47,6 +50,7 @@ export function Overview({
   const resourcesCount = crawl?.resources.length ?? result?.resources.length ?? 0;
   const endpointsCount = crawl?.endpoints?.length ?? 0;
   const sourceMapsCount = crawl?.sourceMaps?.length ?? 0;
+  const coverageSuggestions = useMemo(() => session && crawl ? suggestCoverageRescans(session.targetUrl, crawl) : [], [session, crawl]);
   const dbWarning = getDatabaseRecoveryWarning();
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>(() => {
@@ -273,7 +277,7 @@ export function Overview({
             {crawl?.rendering ? ` · Rendering: ${crawl.rendering.summary.model}` : ""}
             {crawl?.cancelled ? " · Cancelled (partial results)" : ""}
           </p>
-          {session.roleProfileName ? <div className="scope-banner"><strong>{session.roleProfileName} role sub-scan</strong><p>Linked to parent session {session.parentSessionId ?? "unavailable"}. Role paths are discovery hints; this result does not confirm role access.</p>{sessions.find((entry) => entry.sessionId === session.parentSessionId) ? <button type="button" className="button button-secondary" onClick={() => onOpenSession(sessions.find((entry) => entry.sessionId === session.parentSessionId)!)}>Open parent session</button> : null}</div> : null}
+          {session.roleProfileName || session.scanLabel ? <div className="scope-banner"><strong>{session.roleProfileName ? `${session.roleProfileName} role sub-scan` : session.scanLabel}</strong><p>Linked to parent session {session.parentSessionId ?? "unavailable"}. {session.roleProfileName ? "Role paths are discovery hints; this result does not confirm role access." : "This is a targeted scan seeded from evidence gaps in its parent session."}</p>{sessions.find((entry) => entry.sessionId === session.parentSessionId) ? <button type="button" className="button button-secondary" onClick={() => onOpenSession(sessions.find((entry) => entry.sessionId === session.parentSessionId)!)}>Open parent session</button> : null}</div> : null}
 
           <div className="form-actions" role="group" aria-label="Quick actions">
             <button type="button" className="button button-secondary" onClick={onRerunLast} disabled={scanning}>
@@ -391,6 +395,8 @@ export function Overview({
               <p className="panel-note">Skipped counts are currently only reported when the crawler can identify a deliberate skip. A zero does not imply every candidate was fetched.</p>
             </section>
           ) : null}
+
+          {coverageSuggestions.length > 0 ? <section className="capture-coverage" aria-label="Coverage-guided rescan suggestions"><h2>Coverage-guided rescan suggestions ({coverageSuggestions.length})</h2><p className="panel-note">Suggestions come from failed fetches, unobserved route candidates, or work left queued at cancellation. Starting one creates a separate child scan using the existing guarded crawl.</p><div className="form-actions"><button type="button" className="button button-primary" disabled={scanning || !onRescanSeeds} onClick={() => onRescanSeeds?.(coverageSuggestions.map((item) => item.url))}>Rescan all suggestions</button></div><ul className="result-list">{coverageSuggestions.map((item) => <li key={item.url}><span className="kind-badge">{item.kind}</span> <strong className="cell-url">{item.url}</strong><p className="panel-note">{item.reason}</p><button type="button" className="button button-secondary" disabled={scanning || !onRescanSeeds} onClick={() => onRescanSeeds?.([item.url])}>Rescan this candidate</button></li>)}</ul></section> : null}
 
           <div className="overview-grid">
             <button type="button" className="overview-card" onClick={() => onNavigate("structure")}>

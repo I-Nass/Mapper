@@ -133,6 +133,21 @@ export function App() {
     );
   }
 
+  function handleCoverageRescan(seeds: string[]) {
+    if (!session || seeds.length === 0) return;
+    const last = lastStartRef.current;
+    handleStart({
+      ...session,
+      sessionId: `coverage-${Date.now()}`,
+      startedAt: new Date().toISOString(),
+      parentSessionId: session.sessionId,
+      scanLabel: "Coverage-guided rescan",
+    }, last?.next.sessionId === session.sessionId ? last.auth : undefined, {
+      ...(last?.crawl ?? { mode: "js" }),
+      seedUrls: [...new Set(seeds)].slice(0, 40),
+    });
+  }
+
   function handleRoleSubscan(profile: RoleScanProfile, reuseAuthentication: boolean) {
     if (!session) return;
     const terms = profile.keywords.map((word) => word.toLowerCase()).filter(Boolean);
@@ -323,6 +338,7 @@ export function App() {
             onOpenCodeFlow={handleOpenCodeFlow}
             onNavigate={setTab}
             onOpenSession={handleOpen}
+            onRescanSeeds={handleCoverageRescan}
           />
         ) : null}
         {tab === "new" ? <TargetForm onStart={handleStart} /> : null}
@@ -332,6 +348,7 @@ export function App() {
             crawl={crawlResult}
             scanning={scanning}
             onSelect={handleSelectRoute}
+            sessions={sessions}
             codeFlowRequest={codeFlowRequest}
             onRoleSubscan={handleRoleSubscan}
           />

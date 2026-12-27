@@ -8,6 +8,7 @@ import sql0005 from "../core/db/migrations/0005_finding_triage.sql?raw";
 import sql0006 from "../core/db/migrations/0006_finding_location.sql?raw";
 import sql0007 from "../core/db/migrations/0007_workflow_state.sql?raw";
 import sql0008 from "../core/db/migrations/0008_deep_evidence.sql?raw";
+import sql0009 from "../core/db/migrations/0009_evidence_annotations.sql?raw";
 
 const MIGRATIONS: readonly { version: number; name: string; sql: string }[] = [
   { version: 1, name: "0001_initial", sql: sql0001 },
@@ -18,6 +19,7 @@ const MIGRATIONS: readonly { version: number; name: string; sql: string }[] = [
   { version: 6, name: "0006_finding_location", sql: sql0006 },
   { version: 7, name: "0007_workflow_state", sql: sql0007 },
   { version: 8, name: "0008_deep_evidence", sql: sql0008 },
+  { version: 9, name: "0009_evidence_annotations", sql: sql0009 },
 ];
 
 let databasePromise: Promise<Database> | null = null;

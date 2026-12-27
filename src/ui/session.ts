@@ -22,6 +22,7 @@ export interface SessionView {
   localScopeEnabledAt?: string | null;
   parentSessionId?: string | null;
   roleProfileName?: string | null;
+  scanLabel?: string | null;
   roleKeywords?: string[];
   captureCoverage?: CaptureCoverage;
   authenticated?: boolean;

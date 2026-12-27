@@ -1545,6 +1545,11 @@ th {
   font-size: 0.84rem;
 }
 
+.evidence-annotation { margin-top: 0.4rem; }
+.evidence-annotation-editor { margin-top: 0.45rem; padding: 0.65rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.evidence-annotation-editor label { display: grid; gap: 0.35rem; font-size: 0.82rem; color: var(--ink-soft); }
+.evidence-annotation-editor textarea { width: 100%; min-height: 4.5rem; resize: vertical; padding: 0.55rem; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+
 /* Polish card/panel elevation & spacing */
 .overview-metric-box {
   background: #fff;

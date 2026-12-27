@@ -65,6 +65,7 @@ export async function persistScan(
         source: "ui",
         captureCoverage: crawl?.coverage ?? null,
         roleProfileName: session.roleProfileName ?? null,
+        scanLabel: session.scanLabel ?? null,
         roleKeywords: session.roleKeywords ?? [],
         parentSessionId: session.parentSessionId ?? null,
       },
@@ -235,11 +236,13 @@ export async function loadPersistedScan(entry: SessionView): Promise<CrawlResult
       routes,
       resources,
       components,
-      relationships: [],
+      relationships: (artifacts.relationships ?? []).map((relationship) => ({ fromRef: relationship.from_ref, toRef: relationship.to_ref, kind: relationship.kind, evidence: relationship.evidence })),
       findings,
       checks: [],
       blocked: [],
       errors: [],
+      endpoints: artifacts.endpoints,
+      trackers: artifacts.trackers,
       rendering,
     };
   } catch (error) {

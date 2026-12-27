@@ -51,12 +51,12 @@ async function seed(db: Database) {
 test("migrations apply in order and are safe to run again", async () => {
   const opened = await openDatabase();
 
-  assert.equal(opened.schemaVersion, 8);
-  assert.deepEqual(opened.migrationsApplied, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(opened.schemaVersion, 9);
+  assert.deepEqual(opened.migrationsApplied, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
   const again = await runMigrations(opened.db);
   assert.deepEqual(again, [], "a second run applies nothing");
-  assert.equal(await schemaVersion(opened.db), 8);
+  assert.equal(await schemaVersion(opened.db), 9);
 
   const tables = await opened.db.query<{ table_name: string }>(
     `select table_name from information_schema.tables where table_schema = 'public' order by table_name`,

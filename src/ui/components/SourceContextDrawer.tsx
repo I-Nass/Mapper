@@ -10,6 +10,7 @@ interface SourceContextDrawerProps {
   highlightText?: string | null;
   onClose: () => void;
   onTraceCodeFlow?: (query: string) => void;
+  truncated?: boolean;
 }
 
 function escapeRegExp(str: string): string {
@@ -30,8 +31,10 @@ export function SourceContextDrawer({
   highlightText = null,
   onClose,
   onTraceCodeFlow,
+  truncated = false,
 }: SourceContextDrawerProps) {
   const isSourceMapEntry = sourceUrl.includes(".map#");
+  const captureLimitReached = Boolean(body && (truncated || body.length >= (isSourceMapEntry ? 128 * 1024 : 512 * 1024)));
   const detectedLanguage = useMemo(() => body ? detectSourceLanguage(sourceUrl, body) : "plain", [sourceUrl, body]);
   const isJsLike = detectedLanguage === "javascript" || isSourceMapEntry;
   const isMinified = useMemo(() => {
@@ -59,14 +62,14 @@ export function SourceContextDrawer({
       return () => { active = false; };
     }
     if (!pretty) {
-      setFormattedResult({ text: body.slice(0, 60_000), error: null });
+      setFormattedResult({ text: body, error: null });
       return () => { active = false; };
     }
     setFormattedResult({ text: null, error: "Formatting captured source…" });
     void formatSourceWithParser(body, language).then((result) => {
       if (active) setFormattedResult({ text: result.text, error: result.notice });
     }).catch((error: unknown) => {
-      if (active) setFormattedResult({ text: body.slice(0, 60_000), error: error instanceof Error ? error.message : String(error) });
+      if (active) setFormattedResult({ text: body, error: error instanceof Error ? error.message : String(error) });
     });
     return () => { active = false; };
   }, [body, pretty, language]);
@@ -212,9 +215,9 @@ export function SourceContextDrawer({
       ) : (
         <>
         {formattedResult.error ? <p className="field-error" role="status">{formattedResult.error}</p> : null}
-        <p className="panel-note">{pretty ? `Formatted best-effort as ${language === "auto" ? detectedLanguage : language}.` : "Raw captured text."} Formatted line numbers may differ from original source locations.</p>
+        <p className="panel-note">{pretty ? `Formatted best-effort as ${language === "auto" ? detectedLanguage : language}.` : "Raw captured text."} {captureLimitReached ? "This body reached its configured capture cap and may be truncated." : "Entire captured body shown."} Formatted line numbers may differ from original source locations.</p>
         <div ref={containerRef} className="code-preview ctx-code-box">
-          {lines.slice(0, 1200).map((line, i) => {
+          {lines.map((line, i) => {
             const lineNum = i + 1;
             const isTarget = effectiveTargetLine === lineNum;
             const isSearchHit = searchHits.includes(lineNum);

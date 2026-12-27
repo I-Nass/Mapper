@@ -33,6 +33,13 @@ export interface StoredComponent {
   confidence: string;
 }
 
+export interface StoredRelationship {
+  from_ref: string;
+  to_ref: string;
+  kind: string;
+  evidence: string | null;
+}
+
 export type FindingStatus = "open" | "verified" | "false-positive";
 
 export interface StoredFinding {
@@ -58,6 +65,7 @@ export interface SessionArtifacts {
   findings: StoredFinding[];
   endpoints: DiscoveredEndpoint[];
   trackers: TrackerMatch[];
+  relationships?: StoredRelationship[];
 }
 
 export interface SavedArtifacts {
@@ -196,6 +204,10 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
        from third_party_tracker where session_id = $1 order by name asc, source_url asc`,
     [sessionId],
   );
+  const relationships = await db.query<StoredRelationship>(
+    `select from_ref, to_ref, kind, evidence from resource_relationship where session_id = $1 order by from_ref, to_ref, kind`,
+    [sessionId],
+  );
 
   return {
     routes: routes.rows,
@@ -204,6 +216,7 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
     findings: findings.rows,
     endpoints: endpoints.rows,
     trackers: trackers.rows,
+    relationships: relationships.rows,
   };
 }
 

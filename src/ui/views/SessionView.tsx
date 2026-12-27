@@ -23,6 +23,7 @@ import { CopyButton } from "../components/CopyButton.tsx";
 import { ScopeChip, chipLabel } from "../components/ScopeChip.tsx";
 import { SourceContextDrawer } from "../components/SourceContextDrawer.tsx";
 import { EncodingDecoder } from "../components/EncodingDecoder.tsx";
+import { EvidenceAnnotation } from "../components/EvidenceAnnotation.tsx";
 import { getDatabase } from "../db.ts";
 import { downloadFile } from "../download.ts";
 import { reportInputFromSession } from "../reportAdapter.ts";
@@ -326,6 +327,7 @@ function ResourcesBody({
                       Inspect
                     </button>
                   ) : null}
+                  <EvidenceAnnotation sessionId={session.dbSessionId} evidenceId={`resource:${item.url}`} />
                   {onOpenCodeFlow && item.kind === "js" ? (
                     <button
                       type="button"
@@ -858,6 +860,7 @@ function FindingsBody({
                   </p>
                 ) : null}
                 <FindingEvidence finding={finding} onDecode={(value) => setDecoderSeed({ value, key: Date.now() })} />
+                <EvidenceAnnotation sessionId={session.dbSessionId} evidenceId={`finding:${finding.category}:${finding.title}:${finding.sourceUrl ?? ""}`} />
                 <div className="triage-note-row">
                   <input
                     type="text"

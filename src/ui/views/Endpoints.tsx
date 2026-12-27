@@ -11,6 +11,7 @@ import { ScopeChip } from "../components/ScopeChip.tsx";
 import { downloadFile } from "../download.ts";
 import type { SessionView } from "../session.ts";
 import { buildEvidenceIndex } from "../../core/evidence/index.ts";
+import { EvidenceAnnotation } from "../components/EvidenceAnnotation.tsx";
 
 interface EndpointsProps {
   session: SessionView | null;
@@ -193,6 +194,7 @@ export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: 
                   </p>
                   {item.parameters?.length ? <p className="panel-note">Parameter-name clues: {item.parameters.map((parameter) => `${parameter.name} (${parameter.location}, inferred)`).join(", ")}</p> : null}
                   {item.requestBody ? <p className="panel-note">Request body shape: {item.requestBody.contentType}{item.requestBody.fields.length ? ` · fields: ${item.requestBody.fields.join(", ")}` : " · field names unavailable"} · inferred from source text</p> : null}
+                  <EvidenceAnnotation sessionId={session.dbSessionId} evidenceId={`endpoint:${item.kind}:${item.method}:${item.url}`} />
                 </li>
               ))}
             </ul>
@@ -210,6 +212,7 @@ export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: 
               </p>
               {item.parameters?.length ? <p className="panel-note">Parameter-name clues: {item.parameters.map((parameter) => `${parameter.name} (${parameter.location}, inferred)`).join(", ")}</p> : null}
               {item.requestBody ? <p className="panel-note">Request body shape: {item.requestBody.contentType}{item.requestBody.fields.length ? ` · fields: ${item.requestBody.fields.join(", ")}` : " · field names unavailable"} · inferred from source text</p> : null}
+              <EvidenceAnnotation sessionId={session.dbSessionId} evidenceId={`endpoint:${item.kind}:${item.method}:${item.url}`} />
             </li>
           ))}
         </ul>

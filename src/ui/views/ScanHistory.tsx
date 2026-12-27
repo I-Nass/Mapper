@@ -135,7 +135,7 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
                       </td>
                     ) : null}
                     <td>{formatTime(row.startedAt)}</td>
-                    <td className="cell-url">{row.targetUrl}{entry?.roleProfileName ? <p className="panel-note"><span className="kind-badge">{entry.roleProfileName} child scan</span>{entry.parentSessionId ? ` Parent: ${entry.parentSessionId}` : ""}</p> : null}</td>
+                    <td className="cell-url">{row.targetUrl}{entry?.roleProfileName || entry?.scanLabel ? <p className="panel-note"><span className="kind-badge">{entry.roleProfileName ? `${entry.roleProfileName} child scan` : entry.scanLabel}</span>{entry.parentSessionId ? ` Parent: ${entry.parentSessionId}` : ""}</p> : null}</td>
                     <td>
                       <span className={row.localScope === "Yes" ? "flag flag-on" : "flag"}>
                         {row.localScope}
@@ -205,7 +205,7 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
                   {entries.map((entry) => (
                     <li key={entry.sessionId}>
                       <strong>{formatTime(entry.startedAt)}</strong>
-                      {entry.roleProfileName ? <span className="kind-badge">{entry.roleProfileName} sub-scan</span> : null}
+                      {entry.roleProfileName || entry.scanLabel ? <span className="kind-badge">{entry.roleProfileName ? `${entry.roleProfileName} sub-scan` : entry.scanLabel}</span> : null}
                       <span className="panel-note">{entry.captureCoverage
                         ? ` · ${entry.captureCoverage.fetched}/${entry.captureCoverage.attempted} fetched · ${entry.captureCoverage.failed} failed · ${entry.captureCoverage.capped} capped`
                         : " · coverage unavailable for this session"}</span>
