@@ -13,11 +13,26 @@ export interface DiscoveredEndpoint {
   evidence: string;
   parameters?: Array<{ name: string; location: "path" | "query" | "form"; confidence: "inferred" }>;
   requestBody?: { contentType: string; fields: string[]; confidence: "inferred" };
+  formBehavior?: {
+    enctype: string;
+    target: string;
+    noValidate: boolean;
+    fields: Array<{ name: string; type: string; required: boolean; autocomplete: string | null; pattern: string | null; minLength: number | null; maxLength: number | null }>;
+    confidence: "observed";
+  };
 }
 
 export interface EndpointInput {
   js?: string;
-  forms?: ReadonlyArray<{ action: string; method: string; fields?: string[] }>;
+  forms?: ReadonlyArray<{
+    action: string;
+    method: string;
+    fields?: string[];
+    fieldDetails?: NonNullable<DiscoveredEndpoint["formBehavior"]>["fields"];
+    enctype?: string;
+    target?: string;
+    noValidate?: boolean;
+  }>;
   sourceUrl: string;
 }
 
@@ -32,6 +47,11 @@ function addEndpoint(
     if (existing) {
       existing.parameters = mergeParameters(existing.parameters, entry.parameters);
       if (!existing.requestBody && entry.requestBody) existing.requestBody = entry.requestBody;
+      if (existing.formBehavior && entry.formBehavior) {
+        const fields = [...existing.formBehavior.fields];
+        for (const field of entry.formBehavior.fields) if (!fields.some((item) => item.name === field.name && item.type === field.type)) fields.push(field);
+        existing.formBehavior = { ...existing.formBehavior, fields: fields.slice(0, 200), noValidate: existing.formBehavior.noValidate || entry.formBehavior.noValidate };
+      } else if (entry.formBehavior) existing.formBehavior = entry.formBehavior;
     }
     return;
   }
@@ -83,6 +103,13 @@ export function extractApiEndpoints(input: EndpointInput): DiscoveredEndpoint[] 
       sourceUrl: input.sourceUrl,
       evidence: `<form action="${action}" method="${form.method || "GET"}">`,
       parameters: inferParameters(action, form.fields ?? []),
+      formBehavior: {
+        enctype: form.enctype ?? "application/x-www-form-urlencoded",
+        target: form.target ?? "_self",
+        noValidate: form.noValidate ?? false,
+        fields: (form.fieldDetails ?? []).slice(0, 200),
+        confidence: "observed",
+      },
     });
   }
 

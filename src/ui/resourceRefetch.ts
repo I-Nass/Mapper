@@ -24,7 +24,15 @@ export async function refetchResource(request: RefetchResourceRequest): Promise<
   }
   const decision = evaluateTarget(request.url, { localScope: request.localScope, localScopeReason: request.localScopeReason });
   if (!isAllowedReason(decision.reason)) throw new Error(decision.message);
-  const response = await fetch(request.url, { headers: request.headers, redirect: "follow", credentials: "same-origin" });
+  // Browser fetch hides cross-origin redirect destinations. Refuse redirects in
+  // this fallback rather than following an uninspectable hop; the desktop
+  // bridge uses secureFetch, which validates each redirect before requesting it.
+  let response: Response;
+  try {
+    response = await fetch(request.url, { headers: request.headers, redirect: "error", credentials: "same-origin" });
+  } catch {
+    throw new Error("The browser could not refetch this resource without following an uninspectable redirect. Use the desktop guarded fetch path or review the redirect in a browser.");
+  }
   const limit = request.maxResponseBytes ?? 5 * 1024 * 1024;
   const reader = response.body?.getReader();
   if (!reader) throw new Error("The browser did not provide a readable response body.");

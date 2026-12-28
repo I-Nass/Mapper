@@ -83,6 +83,24 @@ export function renderMarkdownReport(input: ReportInput, template: ReportTemplat
       for (const endpoint of artifacts.endpoints) lines.push(`| ${endpoint.method} | ${endpoint.url} | ${endpoint.kind} | ${endpoint.sourceUrl ?? "—"} |`);
       lines.push("");
     }
+    if (artifacts.resources.length) {
+      lines.push("### Resources", "", "| Type | URL |", "|---|---|");
+      for (const resource of artifacts.resources) lines.push(`| ${resource.kind} | ${resource.url} |`);
+      lines.push("");
+    }
+    if (artifacts.serviceWorkers?.length) {
+      lines.push("### Service-worker registration clues", "", "| Script | Scope | Source | Confidence |", "|---|---|---|---|");
+      for (const worker of artifacts.serviceWorkers) lines.push(`| ${worker.targetUrl ?? worker.scriptUrl} | ${worker.scope ?? "browser default"} | ${worker.sourceUrl} | ${worker.confidence} |`);
+      lines.push("", "These are static source clues; workers were not executed and caches were not inspected.", "");
+    }
+    if (artifacts.cookieAttributes?.length) {
+      lines.push("### Cookie attributes", "", "| Route | Name | Secure | HttpOnly | SameSite | Path / Domain |", "|---|---|---|---|---|---|");
+      for (const cookie of artifacts.cookieAttributes) lines.push(`| ${cookie.route} | ${cookie.name} | ${cookie.secure ? "yes" : "no"} | ${cookie.httpOnly ? "yes" : "no"} | ${cookie.sameSite ?? "not set"} | ${cookie.path ?? "—"} / ${cookie.domain ?? "—"} |`);
+      lines.push("", "Cookie values are excluded.", "");
+    }
+    if (artifacts.clientHintObservation) {
+      lines.push("### Client request headers", "", `- **User-Agent:** ${artifacts.clientHintObservation.userAgent}`, `- **Accept:** ${artifacts.clientHintObservation.accept}`, `- **Sec-CH headers:** ${artifacts.clientHintObservation.clientHintsSent.map((header) => `${header.name}: ${header.value}`).join(", ") || "none"}`, `- ${artifacts.clientHintObservation.note}`, "");
+    }
     if (artifacts.trackers?.length) {
       lines.push("### Third-party integrations", "", "| Name | Category | Source |", "|---|---|---|");
       for (const tracker of artifacts.trackers) lines.push(`| ${tracker.name} | ${tracker.category} | ${tracker.sourceUrl ?? "—"} |`);

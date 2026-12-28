@@ -53,6 +53,8 @@ export interface CrawlRunOptions {
   maxPages?: number;
   limiterPerMinute?: number;
   sameOriginOnly?: boolean;
+  /** Electron guarded requests apply this User-Agent. Browser fetch cannot override it. */
+  userAgent?: string;
   includeRobotsAndSitemap?: boolean;
   includePaths?: string[];
   excludePaths?: string[];
@@ -78,6 +80,7 @@ export interface CrawlChoice {
   maxPages?: number;
   limiterPerMinute?: number;
   sameOriginOnly?: boolean;
+  userAgent?: string;
   includeRobotsAndSitemap?: boolean;
   includePaths?: string[];
   excludePaths?: string[];
@@ -668,6 +671,7 @@ export async function runCrawl(startUrl: string, options: CrawlRunOptions): Prom
     maxPages: options.maxPages,
     limiterPerMinute: options.limiterPerMinute,
     sameOriginOnly: options.sameOriginOnly,
+    userAgent: options.userAgent,
     includeRobotsAndSitemap: options.includeRobotsAndSitemap,
     includePaths: options.includePaths,
     excludePaths: options.excludePaths,

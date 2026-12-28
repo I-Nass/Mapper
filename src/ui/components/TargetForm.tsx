@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { listScanProfiles, saveScanProfile, type ScanProfileRow } from "../../core/db/artifactRepository.ts";
 import { CRAWL_MODES, DEFAULT_MODE, presetOf, type DiscoveryMode } from "../../core/discovery/modes.ts";
@@ -13,6 +13,15 @@ import { sessionFromRecord, type SessionView } from "../session.ts";
 import type { ScanAuth } from "../scanBrowser.ts";
 import type { CrawlChoice } from "../crawlBrowser.ts";
 import { ScopeDialog } from "./ScopeDialog.tsx";
+import { DomainReconPanel } from "./DomainReconPanel.tsx";
+import { loadPreferences } from "../preferences.ts";
+
+const REQUEST_PROFILES = {
+  mapper: "Mapper/0.1 (authorized reconnaissance)",
+  chrome: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  firefox: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
+  safari: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+} as const;
 
 interface TargetFormProps {
   onStart: (session: SessionView, auth?: ScanAuth, crawl?: CrawlChoice) => void;
@@ -20,6 +29,7 @@ interface TargetFormProps {
 
 /** New Reconnaissance form (Section 25.5). */
 export function TargetForm({ onStart }: TargetFormProps) {
+  const preferences = useMemo(() => loadPreferences(), []);
   const [url, setUrl] = useState("");
   const [localScope, setLocalScope] = useState(false);
   const [reason, setReason] = useState("");
@@ -30,8 +40,9 @@ export function TargetForm({ onStart }: TargetFormProps) {
   const [authHeader, setAuthHeader] = useState("");
   const [cookieName, setCookieName] = useState("");
   const [cookieValue, setCookieValue] = useState("");
-  const [mode, setMode] = useState<DiscoveryMode>(DEFAULT_MODE);
-  const [depth, setDepth] = useState<number>(presetOf(DEFAULT_MODE).depth);
+  const [mode, setMode] = useState<DiscoveryMode>(preferences.defaultMode || DEFAULT_MODE);
+  const [requestProfile, setRequestProfile] = useState<keyof typeof REQUEST_PROFILES>(preferences.requestProfile);
+  const [depth, setDepth] = useState<number>(presetOf(preferences.defaultMode || DEFAULT_MODE).depth);
   const [maxPages, setMaxPages] = useState<number>(40);
   const [limiterPerMinute, setLimiterPerMinute] = useState<number>(60);
   const [sameOriginOnly, setSameOriginOnly] = useState<boolean>(true);
@@ -199,6 +210,7 @@ export function TargetForm({ onStart }: TargetFormProps) {
         includePaths: splitGlobs(includePathsText),
         excludePaths: splitGlobs(excludePathsText),
         maxJsBytes: Math.max(1, Math.min(100, maxJsMb)) * 1_000_000,
+        userAgent: REQUEST_PROFILES[requestProfile],
         seedUrls: splitGlobs(seedUrlsText),
         loginFlow:
           loginFlowEnabled && loginUrl.trim() !== "" && loginUsername.trim() !== ""
@@ -221,6 +233,8 @@ export function TargetForm({ onStart }: TargetFormProps) {
       <p className="panel-note">
         Mapper reads the target and stops when the address class is not allowed.
       </p>
+
+      <DomainReconPanel onUseTarget={(nextUrl) => { setUrl(nextUrl); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
 
       <form onSubmit={handleSubmit} noValidate>
         <div className="endpoint-controls" style={{ marginTop: 0 }}>
@@ -337,6 +351,14 @@ export function TargetForm({ onStart }: TargetFormProps) {
 
           <details className="advanced-section">
             <summary>Crawl budget & path scope globs</summary>
+            <label htmlFor="request-profile">HTTP User-Agent profile</label>
+            <select id="request-profile" value={requestProfile} onChange={(event) => setRequestProfile(event.target.value as keyof typeof REQUEST_PROFILES)}>
+              <option value="mapper">Mapper (default)</option>
+              <option value="chrome">Chrome desktop User-Agent</option>
+              <option value="firefox">Firefox desktop User-Agent</option>
+              <option value="safari">Safari iPhone User-Agent</option>
+            </select>
+            <p className="field-hint">Electron scans send this User-Agent on guarded HTTP requests. This does not emulate navigator values, viewport, touch, browser rendering, or device behavior. Browser-only scans cannot override the browser User-Agent.</p>
             <div className="auth-cookie-row">
               <div>
                 <label htmlFor="max-pages">Max pages</label>

@@ -154,7 +154,7 @@ export function SourceContextDrawer({
         <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
           {onRefetchResource ? <>
             <label className="structure-filter">Refetch cap <select aria-label="Refetch response size cap" value={refetchLimit} onChange={(event) => setRefetchLimit(Number(event.target.value))}><option value={5 * 1024 * 1024}>5 MB</option><option value={20 * 1024 * 1024}>20 MB</option></select></label>
-            <button type="button" className="button button-secondary" disabled={refetching} onClick={() => { setRefetching(true); setRefetchStatus("Refetching this resource through the guarded fetch path…"); void onRefetchResource(sourceUrl.split("#")[0], refetchLimit).then(() => setRefetchStatus("Refetch complete. The refreshed body is shown below.")).catch((error: unknown) => setRefetchStatus(error instanceof Error ? error.message : String(error))).finally(() => setRefetching(false)); }}>{refetching ? "Refetching…" : "Refetch resource"}</button>
+            <button type="button" className="button button-secondary" disabled={refetching} onClick={() => { setRefetching(true); setRefetchStatus("Refetching this resource through the guarded fetch path…"); void onRefetchResource(sourceUrl.split("#")[0], refetchLimit).then(() => setRefetchStatus("Refetch complete. The refreshed body is shown below; the saved session snapshot was not replaced.")).catch((error: unknown) => setRefetchStatus(error instanceof Error ? error.message : String(error))).finally(() => setRefetching(false)); }}>{refetching ? "Refetching…" : "Refetch resource"}</button>
           </> : null}
           <input
             type="search"

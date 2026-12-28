@@ -19,6 +19,20 @@ export interface ScannedForm {
   action: string;
   method: string;
   fields: string[];
+  fieldDetails: ScannedFormField[];
+  enctype: string;
+  target: string;
+  noValidate: boolean;
+}
+
+export interface ScannedFormField {
+  name: string;
+  type: string;
+  required: boolean;
+  autocomplete: string | null;
+  pattern: string | null;
+  minLength: number | null;
+  maxLength: number | null;
 }
 
 export interface ParsedHtml {
@@ -88,11 +102,36 @@ export function parseHtml(html: string, baseUrl: string): ParsedHtml {
     const body = formMatch[2];
     const action = resolveUrl(readAttribute(attrs, "action") ?? "", baseUrl) ?? baseUrl;
     const method = (readAttribute(attrs, "method") ?? "get").toLowerCase();
-    const fields: string[] = [];
-    const inputRegex = /<input\b[^>]*name\s*=\s*["']([^"']*)["'][^>]*>/gi;
-    let inputMatch: RegExpExecArray | null;
-    while ((inputMatch = inputRegex.exec(body)) !== null) fields.push(inputMatch[1]);
-    forms.push({ action, method, fields });
+    const fieldDetails: ScannedFormField[] = [];
+    const controlRegex = /<(input|textarea|select)\b([^>]*)>/gi;
+    let controlMatch: RegExpExecArray | null;
+    while ((controlMatch = controlRegex.exec(body)) !== null) {
+      const tagName = controlMatch[1].toLowerCase();
+      const fieldAttrs = controlMatch[2];
+      const name = readAttribute(fieldAttrs, "name");
+      if (!name) continue;
+      const rawMin = readAttribute(fieldAttrs, "minlength");
+      const rawMax = readAttribute(fieldAttrs, "maxlength");
+      const numeric = (value: string | null): number | null => value !== null && /^\d+$/.test(value) ? Number(value) : null;
+      fieldDetails.push({
+        name: name.slice(0, 200),
+        type: (readAttribute(fieldAttrs, "type") ?? (tagName === "input" ? "text" : tagName)).toLowerCase().slice(0, 80),
+        required: /(?:^|\s)required(?:\s|=|$)/i.test(fieldAttrs),
+        autocomplete: readAttribute(fieldAttrs, "autocomplete")?.slice(0, 120) ?? null,
+        pattern: readAttribute(fieldAttrs, "pattern")?.slice(0, 240) ?? null,
+        minLength: numeric(rawMin),
+        maxLength: numeric(rawMax),
+      });
+    }
+    forms.push({
+      action,
+      method,
+      fields: fieldDetails.map((field) => field.name),
+      fieldDetails,
+      enctype: (readAttribute(attrs, "enctype") ?? "application/x-www-form-urlencoded").slice(0, 120),
+      target: (readAttribute(attrs, "target") ?? "_self").slice(0, 80),
+      noValidate: /(?:^|\s)novalidate(?:\s|=|$)/i.test(attrs),
+    });
   }
 
   return { title, links, resources, forms };

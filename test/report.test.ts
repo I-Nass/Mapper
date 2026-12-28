@@ -212,6 +212,33 @@ test("capture coverage is carried into structured and human-readable reports", (
   assert.equal(values[CSV_HEADER.indexOf("capture_capped")], "2");
 });
 
+test("reports include all resources and the passive inventory evidence without cookie values", () => {
+  const input = publicReport();
+  input.artifacts = {
+    routes: [],
+    resources: [
+      { url: "https://example.com/a.js", kind: "js", bytes: 10 },
+      { url: "https://example.com/b.css", kind: "css", bytes: 20 },
+    ],
+    endpoints: [{ method: "POST", url: "/submit", kind: "form", sourceUrl: "https://example.com/" }],
+    serviceWorkers: [{ scriptUrl: "/sw.js", targetUrl: "https://example.com/sw.js", scope: "/", sourceUrl: "https://example.com/app.js", confidence: "inferred" }],
+    cookieAttributes: [{ route: "/", name: "sid", domain: null, path: "/", sameSite: "Lax", secure: true, httpOnly: true, partitioned: false, valueStored: false }],
+    clientHintObservation: { userAgent: "Mapper/0.1", accept: "text/html", clientHintsSent: [], note: "Node request" },
+    trackers: [], technologies: [], findings: [], reconstructions: [],
+  };
+  const json = renderJsonReport(input, GENERATED);
+  const html = renderHtmlReport(input, GENERATED);
+  const markdown = renderMarkdownReport(input);
+  const pdf = new TextDecoder("latin1").decode(renderPdfReport(input, GENERATED));
+  for (const output of [json, html, markdown, pdf]) {
+    assert.ok(output.includes("a.js"));
+    assert.ok(output.includes("b.css"));
+    assert.ok(output.includes("sw.js"));
+    assert.ok(output.includes("sid"));
+    assert.ok(output.includes("Cookie values are excluded") || output.includes("Value excluded") || output.includes("valueStored"));
+  }
+});
+
 test("the PDF export starts with a PDF header and holds the banner", () => {
   const bytes = renderPdfReport(localReport(), GENERATED);
   const text = new TextDecoder("latin1").decode(bytes);

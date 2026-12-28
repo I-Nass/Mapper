@@ -23,6 +23,9 @@ export interface ReportArtifacts {
   routes: Array<{ path: string; observed: boolean; confidence: string; source?: string }>;
   resources: Array<{ url: string; kind: string; bytes?: number | null; sha256?: string | null }>;
   endpoints?: Array<{ url: string; method: string; kind: string; sourceUrl?: string; evidence?: string }>;
+  serviceWorkers?: Array<{ scriptUrl: string; targetUrl?: string; scope: string | null; sourceUrl: string; confidence: string }>;
+  cookieAttributes?: Array<{ route: string; name: string; domain: string | null; path: string | null; sameSite: string | null; secure: boolean; httpOnly: boolean; partitioned: boolean; valueStored: false }>;
+  clientHintObservation?: { userAgent: string; accept: string; clientHintsSent: Array<{ name: string; value: string }>; note: string };
   trackers?: Array<{ name: string; category: string; sourceUrl?: string; evidence?: string; line?: number }>;
   technologies: Array<{ name: string; category?: string; confidence?: string; evidence?: readonly string[] }>;
   findings: Array<{

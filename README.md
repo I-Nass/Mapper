@@ -6,8 +6,11 @@ observable exposures** from evidence it can actually read — and keeps two
 disciplines throughout: it stays inside the scope you authorise, and it never
 states more confidence than the evidence supports.
 
-Mapper is read-only. It sends `GET` requests, records what it finds, and stops.
-It does not scan ports, run active attacks, grade TLS, or write to the target.
+Mapper is a read-only web reconnaissance tool. It starts from an HTTP(S) URL,
+including a URL with an explicit port, and records evidence from bounded web
+requests. It does not discover open ports or services, run active vulnerability
+attacks, or write to the target. For HTTPS targets it records selected
+connection and certificate details; it does not grade the TLS configuration.
 
 The v0.5.3 implementation matrix lists what is implemented, partial, and still
 unimplemented: [feature status](docs/feature-status-v0.5.3.md).
@@ -22,10 +25,16 @@ unimplemented: [feature status](docs/feature-status-v0.5.3.md).
 - **Visual reconstruction** — a sanitised, script-free preview for desktop, tablet, mobile, and custom viewports, offline wireframe synthesis for unavailable routes, static vs. Playwright DOM diffing, side-by-side Playwright screenshots, and ARC confidence scores.
 - **Technology & design system** — evidence-backed signatures for React, Next.js, Vue, Angular, Svelte, Astro, Nuxt, Remix, Vite, Webpack, Tailwind CSS, and common auth providers, plus CSS color, typography, spacing, and responsive breakpoint extraction.
 - **Code Flow** — a static, heuristic JS caller/callee map with depth and direction controls, shared-variable lineage, possible same-function input-to-sink clues, function source context, copyable references, and focused JSON/Mermaid exports. These links are candidates, not proven runtime data flow. Analysis is capped at 200 extracted functions; up to 60 cards are shown at once.
-- **Exposure findings & triage** — 20+ passive detectors covering source maps (including unpacked `sourcesContent` scanning), public config files (`/config.json`, `/env.js`, `/runtime-config.js`, `/version.json`, `/.well-known/security.txt`), secret-like tokens (AWS, Google, OpenAI, Stripe, GitHub, Slack, JWTs, private keys, connection strings, webhooks — redacted by default), staging/internal URLs, debug flags, stack traces, SRI gaps, HTML/CSS comments, cookie attributes, and security-header posture checks, with exact `sourceUrl`/line/column locations, persistent triage status (`open`, `verified`, `false-positive`), and SARIF v2.1.0 export.
+- **Exposure findings & triage** — 20+ passive detectors covering source maps (including unpacked `sourcesContent` scanning), public config files, secret-like tokens, staging/internal URLs, debug flags, stack traces, SRI gaps, and comment clues. HTML/CSS/JS comment clues are low-confidence informational findings hidden by default in Findings; reveal them with its opt-in checkbox. Findings include source locations, persistent triage status, and SARIF export.
 - **Local encoding decoder** — inspect Base64, Base64URL, hex, URL percent encoding, common HTML entities, and JWT header/payload text. JWT signatures are not verified.
 - **Reports and history** — PDF, HTML, JSON, CSV, Markdown (with customizable templates), SARIF, URL-list, and redacted evidence-bundle exports. Stored endpoint and third-party tracker evidence joins route, resource, technology, component, and finding snapshots for structural comparisons; Scan History includes a per-origin session timeline and capture coverage when available.
 - **Source context formatting** — local JavaScript/TypeScript formatting uses the TypeScript parser on demand. JSON, CSS, HTML/XML, and GraphQL use local best-effort formatters; source locations refer to the captured original and can shift in formatted output.
+- **Resource review refetch** — Inspect can refetch one selected resource within the target scope and response-size cap. This updates the active review data; it does not guarantee durable replacement of the saved session artifact.
+- **Evidence annotations** — analyst notes can be attached to evidence and are included in supported report and redacted evidence-bundle exports. Notes do not change evidence confidence.
+- **Passive Domain Recon** — the New scan page can query public certificate-transparency names and DNS A/AAAA plus selected root-domain records through crt.sh and Google Public DNS. It caps candidates, shows source and failures, and never probes discovered hosts automatically. It is not a complete asset inventory.
+- **Passive web inventories** — form fields and validation hints, static service-worker registrations, cookie attributes without values, and the Node crawler's request headers appear in Endpoints and saved evidence. Selected-session comparisons and PDF/HTML/JSON/Markdown reports include the additional stored evidence.
+- **Client request profiles** — desktop scans can send a Mapper, Chrome, Firefox, or Safari iPhone User-Agent. This changes the HTTP User-Agent only; it is not full browser, OS, or device emulation.
+- **Desktop menus and preferences** — File, Edit, View, Settings, and Help provide scan/report navigation, standard text editing, window controls, locally saved default scan mode and User-Agent profile, and the in-app guide.
 
 ## Discovery modes
 

@@ -24,6 +24,7 @@ import { Visual } from "./views/Visual.tsx";
 import { loadSessions, saveSessions, type SessionView } from "./session.ts";
 import type { RoleScanProfile } from "./roleProfiles.ts";
 import { refetchResource } from "./resourceRefetch.ts";
+import { SettingsDialog } from "./components/SettingsDialog.tsx";
 
 function storageOrNull(): Storage | null {
   try {
@@ -49,6 +50,7 @@ export function App() {
     afterId: null,
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [codeFlowRequest, setCodeFlowRequest] = useState<{ query: string; nonce: number } | null>(null);
   const crawlAbortRef = useRef<AbortController | null>(null);
   const lastStartRef = useRef<{ next: SessionView; auth?: ScanAuth; crawl?: CrawlChoice } | null>(null);
@@ -62,6 +64,16 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    const api = (window as unknown as { electronAPI?: { onMenuAction?: (listener: (action: string) => void) => () => void } }).electronAPI;
+    return api?.onMenuAction?.((action) => {
+      if (action === "new-scan") setTab("new");
+      else if (action === "reports") setTab("reports");
+      else if (action === "help" || action === "about") setTab("help");
+      else if (action === "settings") setSettingsOpen(true);
+    });
   }, []);
 
   function handleCancelCrawl() {
@@ -230,6 +242,7 @@ export function App() {
           includePaths: crawl?.includePaths,
           excludePaths: crawl?.excludePaths,
           maxJsBytes: crawl?.maxJsBytes,
+          userAgent: crawl?.userAgent,
           seedUrls: crawl?.seedUrls,
           loginFlow: crawl?.loginFlow,
           signal: controller.signal,
@@ -429,6 +442,7 @@ export function App() {
       </main>
 
       <StatusBar session={session} />
+      {settingsOpen ? <SettingsDialog onClose={() => setSettingsOpen(false)} /> : null}
     </div>
   );
 }

@@ -31,6 +31,8 @@ const FILES: readonly string[] = [
   "0007_workflow_state.sql",
   "0008_deep_evidence.sql",
   "0009_evidence_annotations.sql",
+  "0010_form_behavior.sql",
+  "0011_scan_inventories.sql",
 ];
 
 export const MIGRATIONS: readonly Migration[] = FILES.map((file, index) => ({

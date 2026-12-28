@@ -9,6 +9,8 @@
 **Supported operating systems:** Windows and Linux  
 **Primary purpose:** Web application reconnaissance, frontend structure discovery, resource analysis and visual reconstruction.
 
+> **Status warning:** This is a historical design specification, not a description of the current v0.5.3 implementation. It contains proposed capabilities and must be read alongside `docs/feature-status-v0.5.3.md` for shipped behavior and known limits.
+
 ---
 
 # 1. Executive Summary

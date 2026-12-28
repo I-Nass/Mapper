@@ -1,4 +1,4 @@
-# Feature implementation status — v0.5.3
+# Feature implementation status — v0.5.3 (current working tree)
 
 This is a code-backed status of the major catalogue workstreams discussed for Mapper. “Implemented” means there is a current code path and a user-facing control or output. “Partial” means the user-facing path exists but evidence, coverage, persistence, or analysis is limited. This document does not claim that every idea from the earlier 76-item brainstorm is complete; that brainstorm was not maintained as a versioned acceptance checklist.
 
@@ -14,15 +14,21 @@ This is a code-backed status of the major catalogue workstreams discussed for Ma
 | Code Flow | Static function/caller/callee map, behavior tags, shared-variable links, depth/direction controls, source context, copied references, and focused JSON/Mermaid export. |
 | Source context | Open the captured file and context from Code Flow, findings, and tracker evidence; search/highlight and copy source references. |
 | Preview tracing | Opt-in isolated preview trace reports shimmed request attempts, console/errors, storage key operations, and selected navigation/form interactions; values are not recorded. |
-| Endpoints | API/GraphQL/form/WebSocket discovery, inferred parameters/request-body fields, persistence, and existing OpenAPI/Burp/ZAP/Postman/Bruno exports. |
+| Endpoints | API/GraphQL/form/WebSocket discovery, inferred API parameters/request-body fields, observed form action/method/field names/types/validation attributes (no values or submit), persistence, and existing OpenAPI/Burp/ZAP/Postman/Bruno exports. |
 | Third-party evidence | Known tracker/SaaS signatures include source URL and context, with links into source inspection and Code Flow. |
 | Findings | Passive exposure checks, evidence locations, redaction, analyst status/notes, and SARIF export. |
 | Decoder | Detects likely Base64/Base64URL, hex, URL, HTML-entity, JWT, and Unicode-escape inputs; explicit local transforms are available. JWT signature verification is not performed. |
 | Formatting | JavaScript/TypeScript uses the TypeScript parser on demand. JSON, CSS, HTML/XML, and GraphQL have local best-effort formatting. |
 | Saved views and profiles | Structure/Visual/report settings persist locally; report profiles include Engineering, Audit, and Executive presets. |
-| History and reports | Session history, per-origin timeline, manual two-session structural comparisons, coverage in reports, PDF/HTML/JSON/CSV/Markdown/SARIF exports, encrypted session bundle support, and a redacted JSON evidence-bundle export. |
+| History and reports | Session history, per-origin timeline, manual two-session structural comparisons (now including endpoints, trackers, service-worker registration clues, and cookie attributes), coverage in reports, and PDF/HTML/JSON/CSV/Markdown/SARIF exports. PDF now includes every stored resource and endpoint. Encrypted session bundle and redacted JSON evidence-bundle exports remain available. |
+| Resource review refetch | Inspect can refetch an individual selected resource through the guarded desktop bridge or browser path, with scope checks and byte caps. The result updates active inspection state; replacement of durable saved session bodies is not guaranteed. |
+| Evidence annotations | Analyst notes are stored against evidence and included in supported report and redacted JSON evidence-bundle output. They do not change the underlying evidence or confidence. |
+| Passive Domain Recon | New scan can query certificate-transparency names and DNS records via fixed public metadata services, cap candidate names at 40, show failures/source, export JSON, and explicitly select a candidate for the normal web scan. It does not contact discovered web hosts. |
+| Source comment clues | HTML/CSS/JS comment text matching a small internal-wording heuristic is emitted as informational findings with confidence 25–30. Findings hides the `source-comment` category by default and offers an explicit checkbox to include it. These are contextual hints, not confirmed weaknesses. |
+| Client request profile | Electron scans can select Mapper, Chrome desktop, Firefox desktop, or Safari iPhone User-Agent strings. Only the HTTP User-Agent changes; this is not full browser/device emulation, and browser-only fetch cannot override its User-Agent. |
+| Desktop application menus | File: New scan/Reports/Quit; Edit: native text editing; View: reload, zoom, full screen; Settings: persist default discovery mode and User-Agent profile; Help: in-app guide. |
 | Visual evidence separation | Visual view labels captured, reconstructed, and missing evidence and exposes evidence for a selected route. |
-| Help and docs | Help covers evidence interpretation, coverage, role scans, saved views, exports, and troubleshooting. Release notes and this status matrix record current limits. |
+| Help and docs | Help covers evidence interpretation, coverage, role scans, saved views, exports, troubleshooting, target ports, and passive Domain Recon limits. Release notes and this status matrix record current limits. |
 
 ## Partial or heuristic
 
@@ -40,6 +46,7 @@ This is a code-backed status of the major catalogue workstreams discussed for Ma
 | Evidence bundle | Redacted JSON export is available from Reports after stored artifacts load. It omits response bodies, screenshot bytes, technology detections not persisted as artifacts, and full preview state. It is not an encrypted/importable archive. |
 | Source formatting | Only JS/TS uses a parser-backed formatter. Other supported formats are best effort; formatted line numbers may differ from original source locations. |
 | Role coverage | Role profiles seed read-only public discovery. They do not create or validate authorization contexts for each role; login remains a separate explicit workflow. |
+| Specialized inventories | Static service-worker registration clues, cookie attributes from fetched page Set-Cookie headers (values omitted), and the Node crawler's configured User-Agent/Accept/client-hint request headers are persisted, reported, and compared between selected scans. Cache contents, browser-generated hints, and WebSocket handshakes are not collected. |
 
 ## Not implemented
 
@@ -52,7 +59,7 @@ These are catalogue directions that still need design and implementation:
 5. Automatic persistent scan timeline snapshots and impact analysis for changed resource hashes, endpoint fields, findings, and source functions.
 6. Complete source-map quality scoring, missing-map coverage, and source-to-minified mapping validation.
 7. A maintained or refreshable vulnerability-advisory feed with package identity/version resolution and dependency-tree coverage.
-8. Runtime tracing for service-worker behavior, WebSocket messages, and detailed redirect chains with source provenance.
+8. Runtime tracing and cache inventory for service workers, permitted WebSocket handshake metadata, WebSocket messages behind a separately gated feature, and detailed redirect chains with source provenance.
 9. Evidence-bundle selection, manifest/checksums, encrypted evidence export, bundle preview, and safe import/merge workflow.
 10. Parser-backed formatting for CSS, HTML/XML, GraphQL, SQL, YAML, and other languages beyond JavaScript/TypeScript.
 11. Additional decoder transforms such as gzip/deflate, UTF-16, and common obfuscation layers, with layered decode history.
@@ -60,4 +67,11 @@ These are catalogue directions that still need design and implementation:
 13. Automated evidence-to-documentation drift checks that compare implemented routes, controls, and limits against Help/README claims.
 14. Full accessibility auditing with browser-computed contrast, keyboard-flow validation, and assistive-technology behavior.
 15. Automatic report generation for cross-scan deltas with configurable evidence selection, audience redaction, and signed provenance manifests.
+16. Expanded domain reconnaissance: additional passive sources and RDAP evidence, candidate resolution/history, and richer project-level scope management. Current Domain Recon uses certificate-transparency names and public DNS only, with a 40-candidate cap.
+17. General TCP/UDP port discovery and service identification. Specifying a port in an HTTP(S) target URL is supported, but is not a port scan.
+18. SSH or other authenticated host-level inventory and vulnerability assessment. This would need a separate least-privilege credential model and authorized-host workflow.
+
+## Documentation scope note
+
+The Help page and README describe the current web-target workflow. `MAPPER_SPECIFICATION.md` is a proposed development specification and includes aspirational or historical material; do not use it as a release capability checklist. A zero Library Versions & Advisories count is not evidence that dependencies are current or free of vulnerabilities.
 

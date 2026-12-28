@@ -41,6 +41,8 @@ import { parseRobotsTxt, parseSitemapXml } from "./parseRobotsSitemap.ts";
 import { parseSourceMap, type UnpackedSourceMap } from "./parseSourceMap.ts";
 import { parseOpenApiSpec } from "./parseOpenApi.ts";
 import { extractSsrState, type SsrStateBlob } from "./parseSsrState.ts";
+import { extractServiceWorkerRegistrations, type ServiceWorkerRegistrationEvidence } from "./serviceWorkers.ts";
+import { parseCookieAttributes, type ClientHintObservation, type CookieAttributeObservation } from "./observations.ts";
 import { DEFAULT_MODE, isPathInScope, resolveCrawlMode, selectRouteCandidates, type DiscoveryMode } from "./modes.ts";
 import { canonicalizeUrl } from "./url.ts";
 
@@ -128,6 +130,8 @@ export interface CrawlOptions {
   resolver?: AddressResolver;
   /** Extra request headers for an authorized authenticated session. */
   headers?: Record<string, string>;
+  /** Overrides only the HTTP User-Agent; this is not full browser emulation. */
+  userAgent?: string;
   /** Cookies for an authorized authenticated session. Held in memory only. */
   cookies?: Array<{ name: string; value: string; domain?: string }>;
   /**
@@ -220,6 +224,12 @@ export interface CrawlResult {
   trackers?: TrackerMatch[];
   /** Web Workers, SharedWorkers, and WebAssembly binaries referenced in JS. */
   workersAndWasm?: Array<{ kind: "worker" | "shared-worker" | "wasm"; target: string; sourceUrl: string }>;
+  /** Static registration clues; the service worker is not executed. */
+  serviceWorkers?: ServiceWorkerRegistrationEvidence[];
+  /** Set-Cookie names and attributes only; cookie values are never retained. */
+  cookieAttributes?: CookieAttributeObservation[];
+  /** Request profile Mapper actually configured; this is not browser emulation. */
+  clientHintObservation?: ClientHintObservation;
   /** SSR hydration state blobs (__NEXT_DATA__, __NUXT__, __remixContext). */
   ssrStates?: SsrStateBlob[];
   /** Read-only TLS certificate & protocol inspection for HTTPS targets. */
@@ -354,6 +364,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const realtimeEvents: RealtimeEvent[] = [];
   const trackers: TrackerMatch[] = [];
   const workersAndWasm: NonNullable<CrawlResult["workersAndWasm"]> = [];
+  const serviceWorkers: ServiceWorkerRegistrationEvidence[] = [];
+  const cookieAttributes: CookieAttributeObservation[] = [];
   const ssrStates: SsrStateBlob[] = [];
   let wafDetected: string | null = null;
   let tlsInfo: TlsInspection | undefined;
@@ -464,6 +476,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
         headers: options.headers,
         cookies: options.cookies,
+        userAgent: options.userAgent,
         ...(resource.kind === "js" || resource.kind === "sourcemap" ? { maxResponseBytes: maxJsBytes } : {}),
       });
       checks.push(...result.checks);
@@ -557,6 +570,12 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
           }
         }
         recordEndpoints(extractApiEndpoints({ js: result.body, sourceUrl: resource.url }));
+        for (const registration of extractServiceWorkerRegistrations(result.body, resource.url)) {
+          const targetUrl = resolveUrl(registration.scriptUrl, resource.url);
+          if (targetUrl && !serviceWorkers.some((entry) => entry.targetUrl === targetUrl && entry.scope === registration.scope)) {
+            serviceWorkers.push({ ...registration, targetUrl });
+          }
+        }
         const adv = analyseJsAdvanced(result.body, resource.url);
         for (const op of adv.graphqlOperations) {
           if (!graphqlOperations.some((e) => e.type === op.type && e.name === op.name)) graphqlOperations.push(op);
@@ -681,6 +700,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
         headers: options.headers,
         cookies: options.cookies,
+        userAgent: options.userAgent,
       });
       checks.push(...res.checks);
       if (res.status >= 200 && res.status < 300 && res.body.trim() !== "") {
@@ -871,12 +891,14 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
         headers: options.headers,
         cookies: options.cookies,
+        userAgent: options.userAgent,
       });
       durationMs = Date.now() - t0;
       checks.push(...result.checks);
       bodies.set(result.url, result.body);
       const pageHdrs: Record<string, string> = {};
       for (const [name, value] of Object.entries(result.headers)) {
+        if (name.toLowerCase() === "set-cookie") continue;
         if (typeof value === "string") {
           pageHdrs[name.toLowerCase()] = value;
           if (pages.length === 0 || headers[name] === undefined) {
@@ -885,6 +907,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         }
       }
       routeHeaders[pathOf(result.url)] = pageHdrs;
+      cookieAttributes.push(...parseCookieAttributes(result.headers["set-cookie"], pathOf(result.url)));
       if (result.status >= 500) {
         anomalies.push({ url: result.url, kind: "server-error", detail: `HTTP ${result.status}` });
       }
@@ -1156,6 +1179,16 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     realtimeEvents: realtimeEvents.length > 0 ? realtimeEvents : undefined,
     trackers: trackers.length > 0 ? trackers : undefined,
     workersAndWasm: workersAndWasm.length > 0 ? workersAndWasm : undefined,
+    serviceWorkers: serviceWorkers.length > 0 ? serviceWorkers : undefined,
+    cookieAttributes: cookieAttributes.length > 0 ? cookieAttributes : undefined,
+    clientHintObservation: {
+      userAgent: options.userAgent ?? "Mapper/0.1 (authorized reconnaissance)",
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      clientHintsSent: Object.entries(options.headers ?? {})
+        .filter(([name]) => /^sec-ch-/i.test(name))
+        .map(([name, value]) => ({ name: name.toLowerCase(), value: value.slice(0, 300) })),
+      note: "These are the Node crawler request headers. They do not represent a browser profile or browser-generated client hints.",
+    },
     ssrStates: ssrStates.length > 0 ? ssrStates : undefined,
     tls: tlsInfo,
     wafDetected,

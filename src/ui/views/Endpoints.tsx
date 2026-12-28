@@ -22,6 +22,21 @@ interface EndpointsProps {
 
 type KindFilter = "all" | "api" | "graphql" | "form" | "websocket";
 
+function FormBehavior({ endpoint }: { endpoint: NonNullable<CrawlResult["endpoints"]>[number] }) {
+  const form = endpoint.formBehavior;
+  if (!form) return null;
+  return (
+    <details className="sourcemap-details">
+      <summary>Observed form behavior ({form.fields.length} named fields)</summary>
+      <p className="panel-note">Enctype: {form.enctype} · Target: {form.target} · Native validation: {form.noValidate ? "disabled by novalidate" : "enabled"}</p>
+      {form.fields.length === 0 ? <p>No named input, textarea, or select controls were captured.</p> : (
+        <ul className="result-list">{form.fields.map((field, index) => <li key={`${field.name}-${field.type}-${index}`}><code>{field.name}</code> · {field.type} · {field.required ? "required" : "optional"}{field.autocomplete ? ` · autocomplete ${field.autocomplete}` : ""}{field.pattern ? ` · pattern ${field.pattern}` : ""}{field.minLength !== null ? ` · min ${field.minLength}` : ""}{field.maxLength !== null ? ` · max ${field.maxLength}` : ""}</li>)}</ul>
+      )}
+      <p className="panel-note">Only field names, types, and validation attributes are recorded; field values are not captured or submitted.</p>
+    </details>
+  );
+}
+
 function prefixOf(raw: string): string {
   try {
     const p = raw.startsWith("http") || raw.startsWith("ws") ? new URL(raw).pathname : raw;
@@ -194,6 +209,7 @@ export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: 
                   </p>
                   {item.parameters?.length ? <p className="panel-note">Parameter-name clues: {item.parameters.map((parameter) => `${parameter.name} (${parameter.location}, inferred)`).join(", ")}</p> : null}
                   {item.requestBody ? <p className="panel-note">Request body shape: {item.requestBody.contentType}{item.requestBody.fields.length ? ` · fields: ${item.requestBody.fields.join(", ")}` : " · field names unavailable"} · inferred from source text</p> : null}
+                  <FormBehavior endpoint={item} />
                   <EvidenceAnnotation sessionId={session.dbSessionId} evidenceId={`endpoint:${item.kind}:${item.method}:${item.url}`} />
                 </li>
               ))}
@@ -212,11 +228,27 @@ export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: 
               </p>
               {item.parameters?.length ? <p className="panel-note">Parameter-name clues: {item.parameters.map((parameter) => `${parameter.name} (${parameter.location}, inferred)`).join(", ")}</p> : null}
               {item.requestBody ? <p className="panel-note">Request body shape: {item.requestBody.contentType}{item.requestBody.fields.length ? ` · fields: ${item.requestBody.fields.join(", ")}` : " · field names unavailable"} · inferred from source text</p> : null}
+              <FormBehavior endpoint={item} />
               <EvidenceAnnotation sessionId={session.dbSessionId} evidenceId={`endpoint:${item.kind}:${item.method}:${item.url}`} />
             </li>
           ))}
         </ul>
       )}
+
+      <h2>Service worker registrations ({crawl?.serviceWorkers?.length ?? 0})</h2>
+      {(crawl?.serviceWorkers?.length ?? 0) === 0 ? <p className="empty-state">No static service-worker registration call was found in fetched JavaScript. Runtime registration was not observed.</p> : (
+        <ul className="result-list">{crawl?.serviceWorkers?.map((worker, index) => <li key={`${worker.sourceUrl}-${worker.scriptUrl}-${index}`}><strong className="cell-url">{worker.targetUrl ?? worker.scriptUrl}</strong><p className="panel-note">Scope: {worker.scope ?? "browser default"} · inferred from source · Source: <span className="cell-url">{worker.sourceUrl}</span></p><code>{worker.evidence}</code></li>)}</ul>
+      )}
+      <p className="panel-note">Mapper did not execute these workers or inspect their caches.</p>
+
+      <h2>Cookie attributes ({crawl?.cookieAttributes?.length ?? 0})</h2>
+      {(crawl?.cookieAttributes?.length ?? 0) === 0 ? <p className="empty-state">No Set-Cookie attributes were available in captured response headers.</p> : (
+        <div className="table-wrap"><table><thead><tr><th>Route</th><th>Name</th><th>Secure</th><th>HttpOnly</th><th>SameSite</th><th>Path / Domain</th><th>Expiry</th></tr></thead><tbody>{crawl?.cookieAttributes?.map((cookie, index) => <tr key={`${cookie.route}-${cookie.name}-${index}`}><td>{cookie.route}</td><td>{cookie.name}</td><td>{cookie.secure ? "Yes" : "No"}</td><td>{cookie.httpOnly ? "Yes" : "No"}</td><td>{cookie.sameSite ?? "Not set"}</td><td>{cookie.path ?? "—"} / {cookie.domain ?? "—"}</td><td>{cookie.maxAge ? `Max-Age ${cookie.maxAge}` : cookie.expires ?? "Session"}</td></tr>)}</tbody></table></div>
+      )}
+      <p className="panel-note">Cookie values are not stored in this inventory. It contains response attributes from pages reached by this scan, not every browser cookie state.</p>
+
+      <h2>Client request hints</h2>
+      {crawl?.clientHintObservation ? <div className="overview-metric-box"><p><strong>User-Agent sent:</strong> <code>{crawl.clientHintObservation.userAgent}</code></p><p><strong>Accept sent:</strong> <code>{crawl.clientHintObservation.accept}</code></p><p><strong>Sec-CH headers sent:</strong> {crawl.clientHintObservation.clientHintsSent.length ? crawl.clientHintObservation.clientHintsSent.map((header) => <span className="kind-badge" key={header.name}>{header.name}: {header.value}</span>) : "none"}</p><p className="panel-note">{crawl.clientHintObservation.note}</p></div> : <p className="empty-state">Request header observations are unavailable for this saved session.</p>}
 
       <h2>Unpacked source maps ({sourceMaps.length})</h2>
       {sourceMaps.length === 0 ? (

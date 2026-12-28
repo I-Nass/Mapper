@@ -438,10 +438,11 @@ function FindingsBody({
   onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
 }) {
   const evidenceIndex = useMemo(() => crawl ? buildEvidenceIndex(crawl) : [], [crawl]);
-  const saved = readSavedView(`findings:${session.sessionId}`, { severityFilter: "all" as const, categoryFilter: "all", locationFilter: "", indicatorConfidence: "all" as const });
+  const saved = readSavedView(`findings:${session.sessionId}`, { severityFilter: "all" as const, categoryFilter: "all", locationFilter: "", indicatorConfidence: "all" as const, showSourceComments: false });
   const [severityFilter, setSeverityFilter] = useState<"all" | "high" | "medium" | "low" | "info">(saved.severityFilter);
   const [categoryFilter, setCategoryFilter] = useState<string>(saved.categoryFilter);
   const [locationFilter, setLocationFilter] = useState<string>(saved.locationFilter);
+  const [showSourceComments, setShowSourceComments] = useState<boolean>(saved.showSourceComments === true);
   const [statuses, setStatuses] = useState<Record<string, FindingStatus>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [noteSavedKey, setNoteSavedKey] = useState<string | null>(null);
@@ -460,7 +461,7 @@ function FindingsBody({
   const [whiteboxError, setWhiteboxError] = useState<string | null>(null);
   const [decoderSeed, setDecoderSeed] = useState<{ value: string; key: number } | null>(null);
 
-  useEffect(() => writeSavedView(`findings:${session.sessionId}`, { severityFilter, categoryFilter, locationFilter, indicatorConfidence }), [session.sessionId, severityFilter, categoryFilter, locationFilter, indicatorConfidence]);
+  useEffect(() => writeSavedView(`findings:${session.sessionId}`, { severityFilter, categoryFilter, locationFilter, indicatorConfidence, showSourceComments }), [session.sessionId, severityFilter, categoryFilter, locationFilter, indicatorConfidence, showSourceComments]);
 
   const indicators: VulnerabilityIndicator[] = useMemo(() => {
     if (crawl?.indicators && crawl.indicators.length > 0) return crawl.indicators;
@@ -539,6 +540,7 @@ function FindingsBody({
     () => {
       const q = locationFilter.trim().toLowerCase();
       return baseFindings.filter((f) => {
+        if (!showSourceComments && f.category === "source-comment") return false;
         if (severityFilter !== "all" && f.severity !== severityFilter) return false;
         if (categoryFilter !== "all" && f.category !== categoryFilter) return false;
         if (q !== "" && !(f.sourceUrl ?? "").toLowerCase().includes(q) && !f.title.toLowerCase().includes(q)) {
@@ -547,7 +549,7 @@ function FindingsBody({
         return true;
       });
     },
-    [baseFindings, severityFilter, categoryFilter, locationFilter],
+    [baseFindings, severityFilter, categoryFilter, locationFilter, showSourceComments],
   );
 
   async function handleTriage(finding: DiscoveredFinding, nextStatus: FindingStatus): Promise<void> {
@@ -650,6 +652,10 @@ function FindingsBody({
           value={locationFilter}
           onChange={(e) => setLocationFilter(e.target.value)}
         />
+        <label className="checkbox-label">
+          <input type="checkbox" checked={showSourceComments} onChange={(event) => setShowSourceComments(event.target.checked)} />
+          Show source comments <span className="panel-note">(low confidence; hidden by default)</span>
+        </label>
         <button type="button" className="button button-secondary" onClick={handleExportSarif}>
           Export SARIF
         </button>

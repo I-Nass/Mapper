@@ -10,6 +10,9 @@ import {
 import { analyseExposure } from "../src/core/exposure/detect.ts";
 import { detectTechnologies } from "../src/core/technology/detect.ts";
 import { buildModel } from "../src/core/visual/buildModel.ts";
+import { parseHtml } from "../src/core/scan/parseHtml.ts";
+import { extractServiceWorkerRegistrations } from "../src/core/discovery/serviceWorkers.ts";
+import { parseCookieAttributes } from "../src/core/discovery/observations.ts";
 
 test("parseRobotsTxt extracts Allow/Disallow paths and Sitemap URLs", () => {
   const parsed = parseRobotsTxt(`
@@ -49,6 +52,36 @@ test("extractApiEndpoints finds fetch, axios, WebSocket, and form endpoints", ()
   assert.ok(endpoints.some((e) => e.kind === "api" && e.method === "GET" && e.url === "/v1/profile"));
   assert.ok(endpoints.some((e) => e.kind === "websocket" && e.url === "wss://example.com/ws"));
   assert.ok(endpoints.some((e) => e.kind === "graphql" && e.url === "/graphql"));
+});
+
+test("form inventory captures names and validation attributes without values", () => {
+  const parsed = parseHtml(`<form action="/submit" method="post" enctype="multipart/form-data" novalidate><input name="email" type="email" required autocomplete="email" minlength="5"><textarea name="message" maxlength="500"></textarea></form>`, "https://example.com/");
+  const [form] = parsed.forms;
+  assert.equal(form?.action, "https://example.com/submit");
+  assert.equal(form?.method, "post");
+  assert.equal(form?.enctype, "multipart/form-data");
+  assert.equal(form?.noValidate, true);
+  assert.deepEqual(form?.fieldDetails.map((field) => [field.name, field.type, field.required, field.minLength, field.maxLength]), [
+    ["email", "email", true, 5, null],
+    ["message", "textarea", false, null, 500],
+  ]);
+  const endpoint = extractApiEndpoints({ forms: parsed.forms, sourceUrl: "https://example.com/" })[0];
+  assert.equal(endpoint?.formBehavior?.confidence, "observed");
+  assert.equal(endpoint?.formBehavior?.fields[0]?.autocomplete, "email");
+});
+
+test("service-worker registration clues are static and cookie attributes omit values", () => {
+  const workers = extractServiceWorkerRegistrations(`navigator.serviceWorker.register('/sw.js', { scope: '/app/' });`, "https://example.com/app.js");
+  assert.equal(workers[0]?.scriptUrl, "/sw.js");
+  assert.equal(workers[0]?.scope, "/app/");
+  assert.equal(workers[0]?.confidence, "inferred");
+  const cookies = parseCookieAttributes(["sid=secret-value; Path=/; Secure; HttpOnly; SameSite=Lax"], "/login");
+  assert.deepEqual(cookies[0], {
+    route: "/login", name: "sid", domain: null, path: "/", sameSite: "Lax", maxAge: null,
+    expires: null, secure: true, httpOnly: true, partitioned: false,
+    source: "Set-Cookie response header", valueStored: false,
+  });
+  assert.ok(!JSON.stringify(cookies).includes("secret-value"));
 });
 
 test("parseSourceMap unpacks sources, components, and file-based routes", () => {

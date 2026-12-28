@@ -243,6 +243,9 @@ export async function loadPersistedScan(entry: SessionView): Promise<CrawlResult
       errors: [],
       endpoints: artifacts.endpoints,
       trackers: artifacts.trackers,
+      serviceWorkers: artifacts.serviceWorkers,
+      cookieAttributes: artifacts.cookieAttributes,
+      clientHintObservation: artifacts.clientHintObservation,
       rendering,
     };
   } catch (error) {

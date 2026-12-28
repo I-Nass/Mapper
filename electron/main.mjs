@@ -8,7 +8,7 @@
  * in src/core/net in a later phase, over IPC.
  */
 
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from "electron";
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,6 +68,42 @@ function createWindow() {
   } else {
     void window.loadFile(join(here, "..", "dist", "index.html"));
   }
+}
+
+function installApplicationMenu() {
+  const sendAction = (action) => {
+    const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    window?.webContents.send("mapper:menu-action", action);
+  };
+  const template = [
+    {
+      label: "File",
+      submenu: [
+        { label: "New scan", accelerator: "CmdOrCtrl+N", click: () => sendAction("new-scan") },
+        { label: "Reports", click: () => sendAction("reports") },
+        { type: "separator" },
+        process.platform === "darwin" ? { role: "close" } : { role: "quit" },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }],
+    },
+    {
+      label: "View",
+      submenu: [
+        { label: "Reload Mapper", accelerator: "CmdOrCtrl+R", click: () => (BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0])?.webContents.reload() },
+        { type: "separator" },
+        { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" },
+      ],
+    },
+    {
+      label: "Settings",
+      submenu: [{ label: "Preferences…", accelerator: "CmdOrCtrl+,", click: () => sendAction("settings") }],
+    },
+    { label: "Help", submenu: [{ label: "Mapper Help", click: () => sendAction("help") }, { label: "About Mapper", click: () => sendAction("about") }] },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 function spawnCore(script, args, stdio) {
@@ -209,6 +245,10 @@ ipcMain.handle("mapper:fetch-resource", (_event, payload) =>
   runCli(coreScript("net", "resourceCli.ts"), payload),
 );
 
+ipcMain.handle("mapper:domain-recon", (_event, payload) =>
+  runCli(coreScript("domain", "reconCli.ts"), payload),
+);
+
 ipcMain.handle("mapper:save-artifacts", (_event, payload) => {
   const script = coreScript("db", "saveArtifactsCli.ts");
   return new Promise((resolve, reject) => {
@@ -257,6 +297,7 @@ ipcMain.handle("mapper:preview-lock", (_event, on) => {
 
 app.whenReady().then(() => {
   installPreviewNetworkLock();
+  installApplicationMenu();
   createWindow();
 
   app.on("activate", () => {

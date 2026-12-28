@@ -13,6 +13,7 @@ export interface Disclosure {
     | "config-disclosure"
     | "secret-like"
     | "comment-leak"
+    | "source-comment"
     | "security-header"
     | "pii-exposure";
   severity: "info" | "low" | "medium" | "high";
@@ -377,7 +378,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
         if (/internal|todo|fixme|staging|debug|hack/i.test(match[1])) {
           const loc = lineAndColumn(body, match.index);
           addUnique(findings, {
-            category: "comment-leak",
+            category: "source-comment",
             severity: "info",
             title: "CSS comment with internal wording",
             detail: "A stylesheet comment contains a word that may describe an internal detail.",
@@ -387,6 +388,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
             sourceUrl: resource.url,
             line: loc.line,
             column: loc.column,
+            confidenceScore: 30,
           });
         }
       }
@@ -420,7 +422,7 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
       if (/internal|todo|fixme|staging|debug/i.test(match[1])) {
         const loc = lineAndColumn(body, match.index);
         addUnique(findings, {
-          category: "comment-leak",
+          category: "source-comment",
           severity: "info",
           title: "HTML comment with internal wording",
           detail: "An HTML comment contains a word that may describe an internal detail.",
@@ -430,6 +432,31 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
           sourceUrl: resource.url,
           line: loc.line,
           column: loc.column,
+          confidenceScore: 30,
+        });
+      }
+    }
+
+    // Heuristic clues in JS/TS comments can be useful during authorized review,
+    // but are intentionally low confidence and are hidden by default in Findings.
+    if (resource.kind === "js" || /\.(?:m?js|jsx|tsx?)(?:[?#]|$)/i.test(resource.url)) {
+      const commentPattern = /\/\*[\s\S]*?\*\/|(^|[^:])\/\/[^\r\n]*/gm;
+      for (const match of body.matchAll(commentPattern)) {
+        const comment = match[0].replace(/^\//, "").replace(/\*\/$/, "").trim();
+        if (!/\b(?:todo|fixme|internal|staging|debug|temporary|remove before|password|secret|admin|bypass|disabled|deprecated|do not deploy)\b/i.test(comment)) continue;
+        const loc = lineAndColumn(body, match.index);
+        addUnique(findings, {
+          category: "source-comment",
+          severity: "info",
+          title: "Source comment may contain an internal clue",
+          detail: "A source comment contains wording that may help explain internal behavior. Comment text is contextual evidence only and can be stale or misleading.",
+          evidence: comment.slice(0, 200),
+          redacted: false,
+          reveal: null,
+          sourceUrl: resource.url,
+          line: loc.line,
+          column: loc.column,
+          confidenceScore: 25,
         });
       }
     }

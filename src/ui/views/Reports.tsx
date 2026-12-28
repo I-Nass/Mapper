@@ -203,6 +203,9 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
         resources: stored.artifacts.resources,
         components: stored.artifacts.components,
         endpoints: stored.artifacts.endpoints.map((endpoint) => ({ ...endpoint, evidence: redactText(endpoint.evidence) })),
+        serviceWorkers: stored.artifacts.serviceWorkers,
+        cookieAttributes: stored.artifacts.cookieAttributes,
+        clientHintObservation: stored.artifacts.clientHintObservation ?? null,
         trackers: stored.artifacts.trackers.map((tracker) => ({ ...tracker, matchedText: redactText(tracker.matchedText ?? null), context: redactText(tracker.context ?? null) })),
         findings: stored.artifacts.findings.map(({ reveal: _reveal, ...finding }) => ({
           ...finding,
@@ -466,6 +469,8 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
                 ["Resources", diff.addedResources, diff.removedResources],
                 ["Endpoints", diff.addedEndpoints ?? [], diff.removedEndpoints ?? []],
                 ["Third-party trackers", diff.addedTrackers ?? [], diff.removedTrackers ?? []],
+                ["Service-worker registrations", diff.addedServiceWorkers ?? [], diff.removedServiceWorkers ?? []],
+                ["Cookie attribute observations", diff.addedCookieAttributes ?? [], diff.removedCookieAttributes ?? []],
                 ["Technologies", diff.addedTechnologies, diff.removedTechnologies],
                 ["Findings", diff.addedFindings, diff.removedFindings],
                 ["Components", diff.addedComponents ?? [], diff.removedComponents ?? []],

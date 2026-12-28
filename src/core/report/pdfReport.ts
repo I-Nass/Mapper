@@ -69,6 +69,30 @@ export function renderPdfReport(input: ReportInput, now: Date = new Date()): Uin
       }
     }
 
+    lines.push({ text: `Resources (${input.artifacts.resources.length})`, size: 14, bold: true, spaceBefore: 18 });
+    if (input.artifacts.resources.length === 0) lines.push({ text: "No resource recorded.", size: 10 });
+    else for (const resource of input.artifacts.resources) lines.push({ text: `${resource.kind}: ${resource.url}${resource.bytes === undefined || resource.bytes === null ? "" : ` (${resource.bytes} bytes)`}`, size: 9 });
+
+    lines.push({ text: `Endpoints (${input.artifacts.endpoints?.length ?? 0})`, size: 14, bold: true, spaceBefore: 18 });
+    if (!input.artifacts.endpoints?.length) lines.push({ text: "No endpoint recorded.", size: 10 });
+    else for (const endpoint of input.artifacts.endpoints) lines.push({ text: `${endpoint.method} ${endpoint.url} (${endpoint.kind}) — ${endpoint.sourceUrl ?? "source unavailable"}`, size: 9 });
+
+    lines.push({ text: `Service-worker registration clues (${input.artifacts.serviceWorkers?.length ?? 0})`, size: 14, bold: true, spaceBefore: 18 });
+    if (!input.artifacts.serviceWorkers?.length) lines.push({ text: "No static service-worker registration clue recorded.", size: 10 });
+    else for (const worker of input.artifacts.serviceWorkers) lines.push({ text: `${worker.targetUrl ?? worker.scriptUrl}; scope ${worker.scope ?? "browser default"}; source ${worker.sourceUrl}; ${worker.confidence}`, size: 9 });
+
+    lines.push({ text: `Cookie attributes (${input.artifacts.cookieAttributes?.length ?? 0})`, size: 14, bold: true, spaceBefore: 18 });
+    if (!input.artifacts.cookieAttributes?.length) lines.push({ text: "No cookie attribute observation recorded.", size: 10 });
+    else for (const cookie of input.artifacts.cookieAttributes) lines.push({ text: `${cookie.route} ${cookie.name}; Secure ${cookie.secure ? "yes" : "no"}; HttpOnly ${cookie.httpOnly ? "yes" : "no"}; SameSite ${cookie.sameSite ?? "not set"}; Path ${cookie.path ?? "—"}; Domain ${cookie.domain ?? "—"}. Value excluded.`, size: 9 });
+
+    if (input.artifacts.clientHintObservation) {
+      lines.push({ text: "Client request headers", size: 14, bold: true, spaceBefore: 18 });
+      lines.push({ text: `User-Agent: ${input.artifacts.clientHintObservation.userAgent}`, size: 9 });
+      lines.push({ text: `Accept: ${input.artifacts.clientHintObservation.accept}`, size: 9 });
+      lines.push({ text: `Sec-CH: ${input.artifacts.clientHintObservation.clientHintsSent.map((header) => `${header.name}: ${header.value}`).join(", ") || "none"}`, size: 9 });
+      lines.push({ text: input.artifacts.clientHintObservation.note, size: 9 });
+    }
+
     lines.push({ text: "Technology", size: 14, bold: true, spaceBefore: 18 });
     if (input.artifacts.technologies.length === 0) {
       lines.push({ text: "No technology recorded.", size: 11 });

@@ -1,5 +1,17 @@
 # Mapper release notes
 
+## Current working-tree additions after 0.5.3
+
+- Inspect can refetch an individual resource under the existing scope policy and a response-size cap. The refreshed body is available to the current review; saved session history is not rewritten automatically.
+- Evidence annotations are exported with supported report formats and the redacted JSON evidence bundle.
+- Help and README now distinguish an explicit HTTP(S) target port from port discovery, clarify TLS metadata collection, and define core evidence and network terms.
+- Added a separate passive Domain Recon panel: certificate-transparency candidate names, DNS answers, source/failure labels, a 40-name cap, JSON export, and explicit selection into the normal web-scan field. It never probes discovered hosts.
+- Endpoints now retain and display observed form action/method, field names and types, and basic validation attributes without recording field values or submitting forms.
+- Added passive service-worker registration clues, cookie attribute summaries without values, and the actual request header profile used by the Node crawler. These do not represent worker runtime/cache behavior or browser client-hint emulation.
+- Saved these passive inventory records with sessions, included them in HTML/PDF/JSON/Markdown reports and redacted JSON evidence bundles, and added service-worker/cookie changes to two-session comparisons. PDF exports now list every stored resource and endpoint.
+- Endpoints now retain and display observed form action/method, field names and types, and basic validation attributes without recording field values or submitting the form.
+- Expanded domain sources (including RDAP), richer persistent domain projects, active port/service discovery, and SSH host audits remain unimplemented and are tracked separately in the feature status document.
+
 ## 0.5.3
 
 - Added a shared evidence index and a Structure architecture map for routes, resources, endpoints, components, findings, technologies, and recovered source files.

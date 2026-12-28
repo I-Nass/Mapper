@@ -19,6 +19,8 @@ export interface SnapshotArtifactSet {
   tlsValidTo?: string | null;
   trackers?: string[];
   endpoints?: string[];
+  serviceWorkers?: string[];
+  cookieAttributes?: string[];
 }
 
 export interface SnapshotDiff {
@@ -38,6 +40,10 @@ export interface SnapshotDiff {
   removedTrackers?: string[];
   addedEndpoints?: string[];
   removedEndpoints?: string[];
+  addedServiceWorkers?: string[];
+  removedServiceWorkers?: string[];
+  addedCookieAttributes?: string[];
+  removedCookieAttributes?: string[];
 }
 
 export interface SnapshotRow {
@@ -75,6 +81,10 @@ export function diffSnapshots(before: SnapshotArtifactSet, after: SnapshotArtifa
     removedTrackers: difference(before.trackers ?? [], after.trackers ?? []),
     addedEndpoints: difference(after.endpoints ?? [], before.endpoints ?? []),
     removedEndpoints: difference(before.endpoints ?? [], after.endpoints ?? []),
+    addedServiceWorkers: difference(after.serviceWorkers ?? [], before.serviceWorkers ?? []),
+    removedServiceWorkers: difference(before.serviceWorkers ?? [], after.serviceWorkers ?? []),
+    addedCookieAttributes: difference(after.cookieAttributes ?? [], before.cookieAttributes ?? []),
+    removedCookieAttributes: difference(before.cookieAttributes ?? [], after.cookieAttributes ?? []),
   };
 }
 
@@ -91,6 +101,8 @@ export async function saveArtifactSnapshot(db: Database, sessionId: string): Pro
     components: [...new Set(artifacts.components.map((c) => c.name))].sort(),
     trackers: [...new Set(artifacts.trackers.map((tracker) => `${tracker.name} (${tracker.category})`))].sort(),
     endpoints: [...new Set(artifacts.endpoints.map((endpoint) => `${endpoint.method.toUpperCase()} ${endpoint.url} [${endpoint.kind}]`))].sort(),
+    serviceWorkers: [...new Set(artifacts.serviceWorkers.map((worker) => `${worker.targetUrl ?? worker.scriptUrl} [${worker.scope ?? "browser default"}]`))].sort(),
+    cookieAttributes: [...new Set(artifacts.cookieAttributes.map((cookie) => `${cookie.route} ${cookie.name} [Secure=${cookie.secure}; HttpOnly=${cookie.httpOnly}; SameSite=${cookie.sameSite ?? "not set"}]`))].sort(),
   };
 
   const result = await db.query<SnapshotRow>(

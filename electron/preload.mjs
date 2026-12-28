@@ -12,9 +12,15 @@ contextBridge.exposeInMainWorld("electronAPI", {
   },
   fetchRoute: (payload) => ipcRenderer.invoke("mapper:fetch-route", payload),
   fetchResource: (payload) => ipcRenderer.invoke("mapper:fetch-resource", payload),
+  domainRecon: (payload) => ipcRenderer.invoke("mapper:domain-recon", payload),
   saveArtifacts: (payload) => ipcRenderer.invoke("mapper:save-artifacts", payload),
   captureAuth: (payload) => ipcRenderer.invoke("mapper:capture-auth", payload),
   whiteboxCorrelate: (payload) => ipcRenderer.invoke("mapper:whitebox-correlate", payload),
   selectDirectory: () => ipcRenderer.invoke("mapper:select-directory"),
   setPreviewNetworkLock: (on) => ipcRenderer.invoke("mapper:preview-lock", on),
+  onMenuAction: (listener) => {
+    const handler = (_event, action) => listener(action);
+    ipcRenderer.on("mapper:menu-action", handler);
+    return () => ipcRenderer.removeListener("mapper:menu-action", handler);
+  },
 });

@@ -35,7 +35,12 @@ test("an HTML comment with internal wording is reported", () => {
     bodies: new Map([["https://example.com/", "<!-- TODO: remove internal staging endpoint -->"]]),
   });
 
-  assert.ok(findings.some((finding) => finding.category === "comment-leak"));
+  assert.ok(findings.some((finding) => finding.category === "source-comment" && typeof finding.confidenceScore === "number" && finding.confidenceScore <= 30));
+});
+
+test("JavaScript source comments with internal clues are low confidence findings", () => {
+  const findings = analyseExposure({ resources: [{ url: "https://example.test/app.js", kind: "js" }], bodies: new Map([["https://example.test/app.js", "// TODO: remove before deploy; admin bypass is temporary\nconst ready = true;"]]) });
+  assert.ok(findings.some((finding) => finding.category === "source-comment" && finding.confidenceScore === 25));
 });
 
 test("clean input yields no findings", () => {

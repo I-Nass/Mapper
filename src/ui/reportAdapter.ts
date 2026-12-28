@@ -53,6 +53,9 @@ export function artifactsFromStored(stored: SessionArtifacts, annotations: reado
       sourceUrl: endpoint.sourceUrl,
       evidence: endpoint.evidence,
     })),
+    serviceWorkers: stored.serviceWorkers.map((worker) => ({ scriptUrl: worker.scriptUrl, targetUrl: worker.targetUrl, scope: worker.scope, sourceUrl: worker.sourceUrl, confidence: worker.confidence })),
+    cookieAttributes: stored.cookieAttributes.map((cookie) => ({ route: cookie.route, name: cookie.name, domain: cookie.domain, path: cookie.path, sameSite: cookie.sameSite, secure: cookie.secure, httpOnly: cookie.httpOnly, partitioned: cookie.partitioned, valueStored: false })),
+    clientHintObservation: stored.clientHintObservation,
     trackers: stored.trackers.map((tracker) => ({
       name: tracker.name,
       category: tracker.category,

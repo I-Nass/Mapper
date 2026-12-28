@@ -72,6 +72,15 @@ export function renderHtmlReport(input: ReportInput, now: Date = new Date()): st
   const trackerRowsHtml = artifacts === undefined || (artifacts.trackers?.length ?? 0) === 0
     ? `          <tr><td colspan="4">No third-party tracker recorded.</td></tr>`
     : artifacts.trackers!.map((tracker) => `          <tr>${cell(tracker.name)}${cell(tracker.category)}${cell(tracker.sourceUrl ?? "")}${cell(tracker.line === undefined ? "" : String(tracker.line))}</tr>`).join("\n");
+  const workerRowsHtml = artifacts?.serviceWorkers?.length
+    ? artifacts.serviceWorkers.map((worker) => `          <tr>${cell(worker.targetUrl ?? worker.scriptUrl)}${cell(worker.scope ?? "browser default")}${cell(worker.sourceUrl)}${cell(worker.confidence)}</tr>`).join("\n")
+    : `          <tr><td colspan="4">No static service-worker registration clue recorded.</td></tr>`;
+  const cookieRowsHtml = artifacts?.cookieAttributes?.length
+    ? artifacts.cookieAttributes.map((cookie) => `          <tr>${cell(cookie.route)}${cell(cookie.name)}${cell(cookie.secure ? "yes" : "no")}${cell(cookie.httpOnly ? "yes" : "no")}${cell(cookie.sameSite ?? "not set")}${cell(`${cookie.path ?? "—"} / ${cookie.domain ?? "—"}`)}</tr>`).join("\n")
+    : `          <tr><td colspan="6">No cookie attribute observation recorded.</td></tr>`;
+  const clientHeaderHtml = artifacts?.clientHintObservation
+    ? `<p>User-Agent: <code>${escapeHtml(artifacts.clientHintObservation.userAgent)}</code></p><p>Accept: <code>${escapeHtml(artifacts.clientHintObservation.accept)}</code></p><p>Sec-CH headers: ${escapeHtml(artifacts.clientHintObservation.clientHintsSent.map((header) => `${header.name}: ${header.value}`).join(", ") || "none")}</p><p>${escapeHtml(artifacts.clientHintObservation.note)}</p>`
+    : `<p>No request-header observation recorded.</p>`;
   const technologyRowsHtml =
     artifacts === undefined || artifacts.technologies.length === 0
       ? `          <tr><td colspan="3">No technology recorded.</td></tr>`
@@ -140,6 +149,12 @@ ${scopeRows}
     <section id="annotations"><h2>Evidence annotations</h2><table><thead><tr><th scope="col">Evidence ID</th><th scope="col">Annotation</th><th scope="col">Updated</th></tr></thead><tbody>${annotationRowsHtml}</tbody></table></section>
 
     <section id="trackers"><h2>Third-party integrations</h2><table><thead><tr><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Source</th><th scope="col">Line</th></tr></thead><tbody>${trackerRowsHtml}</tbody></table></section>
+
+    <section id="service-workers"><h2>Service-worker registration clues</h2><table><thead><tr><th scope="col">Script</th><th scope="col">Scope</th><th scope="col">Source</th><th scope="col">Confidence</th></tr></thead><tbody>${workerRowsHtml}</tbody></table><p>Static source evidence only. Workers were not executed and caches were not inspected.</p></section>
+
+    <section id="cookie-attributes"><h2>Cookie attributes</h2><table><thead><tr><th scope="col">Route</th><th scope="col">Name</th><th scope="col">Secure</th><th scope="col">HttpOnly</th><th scope="col">SameSite</th><th scope="col">Path / Domain</th></tr></thead><tbody>${cookieRowsHtml}</tbody></table><p>Cookie values are excluded.</p></section>
+
+    <section id="client-headers"><h2>Client request headers</h2>${clientHeaderHtml}</section>
 
 ${input.coverage ? `    <section id="coverage"><h2>Capture coverage</h2><p>Attempted ${input.coverage.attempted}; fetched ${input.coverage.fetched}; failed/blocked ${input.coverage.failed}; skipped ${input.coverage.skipped}; capped ${input.coverage.capped}; ${input.coverage.cancelled ? "cancelled with partial results" : "not cancelled"}.</p>${input.coverage.reasons.map((reason) => `<p>${escapeHtml(reason)}</p>`).join("")}</section>` : ""}
 

@@ -20,7 +20,7 @@ export interface HelpSection {
 }
 
 export const HELP_INTRO =
-  "Mapper reads an authorized web target and records routes, resources, endpoints, findings, and evidence. This guide explains scope, scan setup, evidence confidence, limits, saved sessions, and exports.";
+  "Mapper reads an authorized web target and records routes, resources, endpoints, findings, and evidence. It can target an IP and explicit HTTP(S) port, but it does not discover open ports. This guide explains scope, scan setup, evidence confidence, limits, saved sessions, and exports.";
 
 export const HELP_SECTIONS: readonly HelpSection[] = [
   {
@@ -113,12 +113,19 @@ export const OPERATOR_GUIDE_SECTIONS: readonly HelpSection[] = [
       "Structure & Code Flow: Route tree/graph/3D, external origins, an evidence architecture map, role-focused child scans, and a static inferred JS call map. Select a caller/callee, adjust map depth/direction, open fetched source context, copy a source reference, or export the focused graph as JSON or Mermaid. Analysis is capped at 200 extracted functions and the visible card list at 60.",
       "Visual: Sanitized reconstruction with captured, reconstructed, and missing evidence shown separately. Refresh & Re-check fetches the selected route; a Playwright screenshot is shown only when available.",
       "Resources: Every fetched HTML, CSS, JS, and unpacked source-map file (e.g. src/App.js, src/firebaseConfig.js) with highlighted preview and direct Code Flow links.",
-      "Endpoints: Discovered REST, GraphQL, WebSocket, and form endpoints plus unpacked source-map folder trees, exportable to OpenAPI, Postman, Bruno, and Burp/ZAP.",
+      "Inspect refetch: Refetches one selected resource from its recorded URL within the current target scope and configured byte cap. The new body is available in the current view; it is not guaranteed to replace durable session history.",
+      "Endpoints: Discovered REST, GraphQL, WebSocket, and form endpoints plus unpacked source-map folder trees. Forms show action, method, field names/types, and validation attributes without field values or submission. Endpoint exports include OpenAPI, Postman, Bruno, and Burp/ZAP.",
+      "Passive inventories: Endpoints shows static service-worker registration clues, cookie names/attributes without values, and the request headers Mapper actually configured. Workers are not executed, browser client-hint emulation is not claimed, and cookie state is limited to captured responses.",
+      "Source comment clues: Findings can include internal-sounding text from HTML, CSS, and JavaScript comments. These clues are informational and low confidence, and the Findings view hides them by default; enable Show source comments to review them.",
+      "Client request profile: New scan can send a Mapper, Chrome, Firefox, or Safari iPhone User-Agent on desktop guarded requests. This changes one request header only; it does not emulate a complete browser or device.",
+      "Desktop menus: File opens New scan or Reports; Edit provides standard text editing; View controls reload, zoom, and full screen; Settings stores the default discovery mode and HTTP User-Agent profile locally; Help opens the in-app guide.",
       "Findings: Passive exposure findings, Vulnerability & Susceptibility Indicators, Per-Route Header Matrix, Framework Security Checklists, Local White-Box Correlator, and a local decoder for Base64, Base64URL, hex, URL percent encoding, common HTML entities, and JWT header/payload. Decoding does not verify JWT signatures.",
       "Capture coverage: Overview and reports show attempted, fetched, failed, skipped, and capped counts where known. A zero skipped count does not mean every candidate URL was fetched.",
       "Saved views: Structure selections and filters, Visual settings, and report customization are saved locally for repeat use. Browser storage may be unavailable or cleared by the operator.",
       "Role sub-scans: Structure can start a separate child session from Admin, User, Manager, or a saved custom profile. Keywords and seed paths are hints; this does not prove a role exists or bypass authentication.",
       "Reports: Engineering, Audit, and Executive profiles set editable Markdown report defaults. HTML, PDF, JSON, CSV, Markdown, and SARIF exports remain available.",
+      "Evidence annotations: Analyst notes are attached to evidence records and included in supported report and JSON evidence-bundle exports. They do not change the underlying observation or its confidence.",
+      "Domain Recon: The New scan page has a separate passive lookup for certificate-transparency names and DNS records. It sends the entered domain and candidate names to crt.sh and Google Public DNS, caps candidates at 40, reports failed lookups, and does not probe web hosts. Select a candidate explicitly to place it in the normal web-scan target field.",
     ],
   },
   {
@@ -138,19 +145,39 @@ export const OPERATOR_GUIDE_SECTIONS: readonly HelpSection[] = [
       "Scan profiles and role profiles contain settings and paths, not authorization headers, cookies, or passwords. Authentication inputs are held in memory for the run.",
       "Saved views and role profiles use local browser storage. Scan artifacts and finding triage use the local embedded database. A session bundle is encrypted and must be imported with its passphrase.",
       "Reports reflect the artifacts stored for the selected session. Screenshots, full resource bodies, and every live reconstruction state are not currently guaranteed to be present in stored reports.",
+      "A single-resource refetch updates the active inspection data. Treat it as a review capture; the stored session snapshot may still contain the earlier body.",
+      "Domain Recon results are partial public-metadata evidence. A certificate name is not proof of a live service, ownership, authorization, or vulnerability. DNS lookups query Google Public DNS; candidate names come from crt.sh. Neither source guarantees a complete inventory.",
+      "Service-worker registration matches are static source clues; cache contents are not inspected. Cookie inventory omits values. Client-hint observations describe Mapper's Node request headers and do not reproduce browser-generated hints.",
       "OpenAPI, Postman, Bruno, and Burp/ZAP exports describe discovered endpoints. Mapper does not run an active vulnerability scan.",
     ],
   },
 ];
 
 export const GLOSSARY_ITEMS: readonly GlossaryItem[] = [
+  { term: "Target URL", meaning: "The HTTP or HTTPS address Mapper starts from. A hostname or IP literal is accepted; include a scheme and a non-default port explicitly, for example http://192.0.2.10:8080/." },
+  { term: "User-Agent profile", meaning: "A request header string that a server may use to tailor responses. Selecting one does not change Mapper's actual browser runtime, JavaScript APIs, viewport, or device behavior." },
+  { term: "Source comment clue", meaning: "A low-confidence text match in a fetched HTML, CSS, or JavaScript comment. It may be stale or misleading and is hidden by default in Findings." },
+  { term: "Port", meaning: "A numbered network endpoint on a host. Mapper connects to the port in an HTTP(S) target URL; it does not scan a range of ports or discover other services." },
+  { term: "Origin", meaning: "The combination of scheme, hostname, and port. Same-origin crawl limits compare all three, so http://host:8080 and https://host:8080 are different origins." },
+  { term: "Scope", meaning: "The target and address policy that determine which requests Mapper may make. The local-scope option permits a selected private target; it is not a general authorization check." },
+  { term: "Route", meaning: "A web application path discovered from links, markup, scripts, maps, or browser-rendered content. A candidate route is not proof that the server returns a page there." },
+  { term: "Resource", meaning: "A fetched or referenced document or file such as HTML, CSS, JavaScript, an image, or a source map." },
+  { term: "Endpoint", meaning: "A URL or path that evidence suggests is used as an API, GraphQL, form, or WebSocket destination. Inferred endpoints are not necessarily live or accessible." },
+  { term: "Source map", meaning: "A mapping file that can connect generated JavaScript or CSS to original source locations. If publicly served with source content, it may disclose source files." },
+  { term: "Passive finding", meaning: "A security-relevant observation derived from content Mapper already fetched. It is not an exploit attempt or confirmation that a vulnerability is exploitable." },
+  { term: "Active check", meaning: "A deliberate test request or interaction intended to validate behavior. Mapper's current passive findings workflow does not perform general active vulnerability testing." },
+  { term: "Input source", meaning: "A location where data may enter a program, such as a URL parameter or form field. A source label alone does not show where that data flows." },
+  { term: "Sink", meaning: "An operation that may be sensitive when it receives untrusted data, such as HTML interpretation or a network request. A static source/sink match is a candidate, not proof of taint flow." },
+  { term: "Evidence annotation", meaning: "A saved analyst note linked to an evidence record. It adds review context; it does not alter the captured artifact." },
+  { term: "Certificate-transparency candidate", meaning: "A hostname found in public certificate issuance records. It may be old, inactive, or unrelated to the current service; Mapper does not treat it as verified or authorized." },
+  { term: "DNS-over-HTTPS", meaning: "A DNS query carried over HTTPS to a public resolver. Domain Recon sends lookups to Google Public DNS and records returned answers; an answer does not prove a web service is running." },
   { term: "Observed", meaning: "Directly seen in an HTTP response, DOM, header, or fetched bundle during the crawl." },
   { term: "Inferred", meaning: "Derived heuristically from JS strings, source maps, or patterns; requires authorized verification." },
-  { term: "Reconstructed", meaning: "Recovered from an exposed .js.map source map or synthesized from bundle evidence." },
+  { term: "Reconstructed", meaning: "Content or source represented by Mapper using available evidence, such as files recovered from a source map or a synthesized visual preview. Check the evidence label to see which applies." },
   { term: "ARC Score", meaning: "Application Reconstruction Confidence across Structural, Visual, Resource, and Route evidence (0–100%)." },
   { term: "CSR / SSR / Hybrid", meaning: "Client-Side Rendered (JS mounts DOM), Server-Side Rendered (HTML arrives complete), or Hybrid hydration." },
   { term: "Source-Map Exposure", meaning: "A public .js.map file that reveals original unminified source files (e.g. src/App.js, configs, comments)." },
-  { term: "Confidence Score", meaning: "0–100% heuristic score weighted by pattern specificity and Shannon entropy to reduce false positives." },
+  { term: "Confidence Score", meaning: "A heuristic 0–100 score attached to some detector results. Secret-like token scores use pattern matching and string entropy; the score is not a probability or proof." },
   { term: "CWE", meaning: "Common Weakness Enumeration identifier categorizing a passive vulnerability indicator (e.g. CWE-639 IDOR, CWE-79 XSS)." },
   { term: "Code Flow", meaning: "Static call-graph and shared-variable tracer showing which JS functions call each other and read/write shared state." },
   { term: "Capture coverage", meaning: "Counts of page URLs attempted, fetched, failed, skipped, or left queued by a cap; it describes capture completeness, not target completeness." },
@@ -206,4 +233,4 @@ export const PLATFORM_HELP_SECTIONS: readonly HelpSection[] = [
   },
 ];
 
-export const HELP_TAB_LABEL = "Local scope help";
+export const HELP_TAB_LABEL = "Help";

@@ -8,6 +8,8 @@
 import type { CrawlResult } from "../discovery/crawler.ts";
 import type { DiscoveredEndpoint } from "../discovery/parseEndpoints.ts";
 import type { TrackerMatch } from "../discovery/parseJsAdvanced.ts";
+import type { CookieAttributeObservation, ClientHintObservation } from "../discovery/observations.ts";
+import type { ServiceWorkerRegistrationEvidence } from "../discovery/serviceWorkers.ts";
 import type { Database } from "./migrate.ts";
 
 export interface StoredRoute {
@@ -65,6 +67,9 @@ export interface SessionArtifacts {
   findings: StoredFinding[];
   endpoints: DiscoveredEndpoint[];
   trackers: TrackerMatch[];
+  serviceWorkers: ServiceWorkerRegistrationEvidence[];
+  cookieAttributes: CookieAttributeObservation[];
+  clientHintObservation?: ClientHintObservation;
   relationships?: StoredRelationship[];
 }
 
@@ -145,10 +150,11 @@ export async function saveArtifacts(
 
   for (const endpoint of result.endpoints ?? []) {
     await db.query(
-      `insert into discovered_endpoint (session_id, url, method, kind, source_url, evidence, parameters, request_body)
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)`,
+      `insert into discovered_endpoint (session_id, url, method, kind, source_url, evidence, parameters, request_body, form_behavior)
+       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb)`,
       [sessionId, endpoint.url, endpoint.method, endpoint.kind, endpoint.sourceUrl, endpoint.evidence,
-        JSON.stringify(endpoint.parameters ?? []), endpoint.requestBody === undefined ? null : JSON.stringify(endpoint.requestBody)],
+        JSON.stringify(endpoint.parameters ?? []), endpoint.requestBody === undefined ? null : JSON.stringify(endpoint.requestBody),
+        endpoint.formBehavior === undefined ? null : JSON.stringify(endpoint.formBehavior)],
     );
   }
 
@@ -160,6 +166,15 @@ export async function saveArtifacts(
         tracker.matchedText ?? null, tracker.context ?? null, tracker.confidence ?? null],
     );
   }
+
+  await db.query(
+    `insert into scan_inventory (session_id, service_workers, cookie_attributes, client_hint_observation)
+     values ($1, $2::jsonb, $3::jsonb, $4::jsonb)
+     on conflict (session_id) do update set service_workers = excluded.service_workers,
+       cookie_attributes = excluded.cookie_attributes, client_hint_observation = excluded.client_hint_observation`,
+    [sessionId, JSON.stringify(result.serviceWorkers ?? []), JSON.stringify(result.cookieAttributes ?? []),
+      result.clientHintObservation === undefined ? null : JSON.stringify(result.clientHintObservation)],
+  );
 
   return {
     routes: result.routes.length,
@@ -195,7 +210,7 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
     [sessionId],
   );
   const endpoints = await db.query<DiscoveredEndpoint>(
-    `select url, method, kind, source_url as "sourceUrl", evidence, parameters, request_body as "requestBody"
+    `select url, method, kind, source_url as "sourceUrl", evidence, parameters, request_body as "requestBody", form_behavior as "formBehavior"
        from discovered_endpoint where session_id = $1 order by kind asc, method asc, url asc`,
     [sessionId],
   );
@@ -208,6 +223,11 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
     `select from_ref, to_ref, kind, evidence from resource_relationship where session_id = $1 order by from_ref, to_ref, kind`,
     [sessionId],
   );
+  const inventory = await db.query<{
+    service_workers: ServiceWorkerRegistrationEvidence[];
+    cookie_attributes: CookieAttributeObservation[];
+    client_hint_observation: ClientHintObservation | null;
+  }>(`select service_workers, cookie_attributes, client_hint_observation from scan_inventory where session_id = $1`, [sessionId]);
 
   return {
     routes: routes.rows,
@@ -216,6 +236,9 @@ export async function loadSessionArtifacts(db: Database, sessionId: string): Pro
     findings: findings.rows,
     endpoints: endpoints.rows,
     trackers: trackers.rows,
+    serviceWorkers: inventory.rows[0]?.service_workers ?? [],
+    cookieAttributes: inventory.rows[0]?.cookie_attributes ?? [],
+    clientHintObservation: inventory.rows[0]?.client_hint_observation ?? undefined,
     relationships: relationships.rows,
   };
 }

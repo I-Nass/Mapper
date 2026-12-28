@@ -34,6 +34,7 @@ let input: {
   maxJsBytes?: number;
   seedUrls?: string[];
   headers?: Record<string, string>;
+  userAgent?: string;
   cookies?: Array<{ name: string; value: string }>;
 };
 try {
@@ -72,6 +73,7 @@ try {
     maxJsBytes: input.maxJsBytes,
     seedUrls: input.seedUrls,
     headers: input.headers,
+    userAgent: input.userAgent,
     cookies: input.cookies,
     signal: controller.signal,
     onProgress:
