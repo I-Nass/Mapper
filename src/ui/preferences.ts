@@ -1,8 +1,8 @@
 import type { DiscoveryMode } from "../core/discovery/modes.ts";
+import type { ClientProfileId } from "../core/net/clientProfiles.ts";
 
-export type RequestProfileId = "mapper" | "chrome" | "firefox" | "safari";
 export interface MapperPreferences {
-  requestProfile: RequestProfileId;
+  requestProfile: ClientProfileId;
   defaultMode: DiscoveryMode;
 }
 const KEY = "mapper.preferences.v1";
@@ -13,7 +13,7 @@ export function loadPreferences(storage: Storage | null = safeStorage()): Mapper
   try {
     const value = JSON.parse(storage.getItem(KEY) ?? "null") as Partial<MapperPreferences> | null;
     return {
-      requestProfile: value?.requestProfile === "chrome" || value?.requestProfile === "firefox" || value?.requestProfile === "safari" ? value.requestProfile : "mapper",
+      requestProfile: value?.requestProfile === "desktop-chromium" || value?.requestProfile === "android-phone" || value?.requestProfile === "iphone-safari-like" ? value.requestProfile : "mapper",
       defaultMode: value?.defaultMode === "direct" || value?.defaultMode === "links" || value?.defaultMode === "js" || value?.defaultMode === "deep" ? value.defaultMode : DEFAULTS.defaultMode,
     };
   } catch {

@@ -75,7 +75,11 @@ export function renderPdfReport(input: ReportInput, now: Date = new Date()): Uin
 
     lines.push({ text: `Endpoints (${input.artifacts.endpoints?.length ?? 0})`, size: 14, bold: true, spaceBefore: 18 });
     if (!input.artifacts.endpoints?.length) lines.push({ text: "No endpoint recorded.", size: 10 });
-    else for (const endpoint of input.artifacts.endpoints) lines.push({ text: `${endpoint.method} ${endpoint.url} (${endpoint.kind}) — ${endpoint.sourceUrl ?? "source unavailable"}`, size: 9 });
+    else for (const endpoint of input.artifacts.endpoints) {
+      const fields = [...(endpoint.parameters ?? []).map((item) => `${item.name} ${item.location} (inferred)`), ...(endpoint.requestBody?.fields ?? []).map((field) => `${field} body (inferred)`), ...(endpoint.formBehavior?.fields ?? []).map((field) => `${field.name || field.type} ${field.type} (observed)`)];
+      lines.push({ text: `${endpoint.method} ${endpoint.url} (${endpoint.kind}) — fields: ${fields.join(", ") || "none inferred"} — ${endpoint.sourceUrl ?? "source unavailable"}`, size: 9 });
+    }
+    lines.push({ text: "Endpoint fields are static inferences or observed form metadata, not server-validated schemas.", size: 8 });
 
     lines.push({ text: `Service-worker registration clues (${input.artifacts.serviceWorkers?.length ?? 0})`, size: 14, bold: true, spaceBefore: 18 });
     if (!input.artifacts.serviceWorkers?.length) lines.push({ text: "No static service-worker registration clue recorded.", size: 10 });

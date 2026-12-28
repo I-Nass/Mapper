@@ -15,6 +15,8 @@ test("domain recon normalizes and validates a public fully qualified domain", ()
 test("domain recon bounds CT names, enforces the domain suffix, and records DNS evidence", async () => {
   const fetcher: typeof fetch = async (input) => {
     const url = new URL(String(input));
+    if (url.hostname === "data.iana.org") return new Response(JSON.stringify({ services: [[ ["org"], ["https://rdap.example/" ] ]] }), { status: 200 });
+    if (url.hostname === "rdap.example") return new Response(JSON.stringify({ ldhName: "EXAMPLE.ORG", status: ["active"], events: [{ eventAction: "registration", eventDate: "2020-01-01" }], nameservers: [{ ldhName: "ns1.example.org" }], secureDNS: { delegationSigned: true }, entities: [{ vcardArray: ["vcard", [["email", {}, "text", "must-not-display@example.org"]]] }] }), { status: 200 });
     if (url.hostname === "crt.sh") {
       return new Response(JSON.stringify([
         { name_value: "example.org\napi.example.org\n*.shop.example.org" },
@@ -29,6 +31,8 @@ test("domain recon bounds CT names, enforces the domain suffix, and records DNS 
   const result = await runDomainRecon("example.org", fetcher);
   assert.deepEqual(result.subdomains, ["api.example.org", "example.org", "shop.example.org"]);
   assert.ok(result.records.some((record) => record.name === "example.org" && record.type === "A"));
+  assert.equal(result.rdap?.delegationSigned, true);
+  assert.deepEqual(result.rdap?.nameservers, ["ns1.example.org"]);
   assert.ok(!result.records.some((record) => record.name === "example.org.attacker.net"));
   assert.equal(result.failedLookups.length, 0);
 });

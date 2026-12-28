@@ -14,14 +14,9 @@ import type { ScanAuth } from "../scanBrowser.ts";
 import type { CrawlChoice } from "../crawlBrowser.ts";
 import { ScopeDialog } from "./ScopeDialog.tsx";
 import { DomainReconPanel } from "./DomainReconPanel.tsx";
+import { SshInventoryPanel } from "./SshInventoryPanel.tsx";
 import { loadPreferences } from "../preferences.ts";
-
-const REQUEST_PROFILES = {
-  mapper: "Mapper/0.1 (authorized reconnaissance)",
-  chrome: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-  firefox: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
-  safari: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
-} as const;
+import { getClientProfile, listClientProfiles, type ClientProfileId } from "../../core/net/clientProfiles.ts";
 
 interface TargetFormProps {
   onStart: (session: SessionView, auth?: ScanAuth, crawl?: CrawlChoice) => void;
@@ -41,7 +36,7 @@ export function TargetForm({ onStart }: TargetFormProps) {
   const [cookieName, setCookieName] = useState("");
   const [cookieValue, setCookieValue] = useState("");
   const [mode, setMode] = useState<DiscoveryMode>(preferences.defaultMode || DEFAULT_MODE);
-  const [requestProfile, setRequestProfile] = useState<keyof typeof REQUEST_PROFILES>(preferences.requestProfile);
+  const [requestProfile, setRequestProfile] = useState<ClientProfileId>(preferences.requestProfile);
   const [depth, setDepth] = useState<number>(presetOf(preferences.defaultMode || DEFAULT_MODE).depth);
   const [maxPages, setMaxPages] = useState<number>(40);
   const [limiterPerMinute, setLimiterPerMinute] = useState<number>(60);
@@ -89,6 +84,7 @@ export function TargetForm({ onStart }: TargetFormProps) {
     if (typeof cfg.includePathsText === "string") setIncludePathsText(cfg.includePathsText);
     if (typeof cfg.excludePathsText === "string") setExcludePathsText(cfg.excludePathsText);
     if (typeof cfg.maxJsMb === "number") setMaxJsMb(cfg.maxJsMb);
+    if (cfg.requestProfile === "mapper" || cfg.requestProfile === "desktop-chromium" || cfg.requestProfile === "android-phone" || cfg.requestProfile === "iphone-safari-like") setRequestProfile(cfg.requestProfile);
     if (typeof cfg.seedUrlsText === "string") setSeedUrlsText(cfg.seedUrlsText);
     setProfileMsg(`Loaded profile "${profile.name}".`);
   }
@@ -110,6 +106,7 @@ export function TargetForm({ onStart }: TargetFormProps) {
         excludePathsText,
         maxJsMb,
         seedUrlsText,
+        requestProfile,
       });
       setProfiles((prev) => {
         const rest = prev.filter((p) => p.name !== saved.name);
@@ -210,7 +207,8 @@ export function TargetForm({ onStart }: TargetFormProps) {
         includePaths: splitGlobs(includePathsText),
         excludePaths: splitGlobs(excludePathsText),
         maxJsBytes: Math.max(1, Math.min(100, maxJsMb)) * 1_000_000,
-        userAgent: REQUEST_PROFILES[requestProfile],
+        userAgent: getClientProfile(requestProfile).userAgent,
+        clientProfile: requestProfile,
         seedUrls: splitGlobs(seedUrlsText),
         loginFlow:
           loginFlowEnabled && loginUrl.trim() !== "" && loginUsername.trim() !== ""
@@ -235,6 +233,7 @@ export function TargetForm({ onStart }: TargetFormProps) {
       </p>
 
       <DomainReconPanel onUseTarget={(nextUrl) => { setUrl(nextUrl); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+      <SshInventoryPanel />
 
       <form onSubmit={handleSubmit} noValidate>
         <div className="endpoint-controls" style={{ marginTop: 0 }}>
@@ -351,14 +350,11 @@ export function TargetForm({ onStart }: TargetFormProps) {
 
           <details className="advanced-section">
             <summary>Crawl budget & path scope globs</summary>
-            <label htmlFor="request-profile">HTTP User-Agent profile</label>
-            <select id="request-profile" value={requestProfile} onChange={(event) => setRequestProfile(event.target.value as keyof typeof REQUEST_PROFILES)}>
-              <option value="mapper">Mapper (default)</option>
-              <option value="chrome">Chrome desktop User-Agent</option>
-              <option value="firefox">Firefox desktop User-Agent</option>
-              <option value="safari">Safari iPhone User-Agent</option>
+            <label htmlFor="request-profile">Client profile</label>
+            <select id="request-profile" value={requestProfile} onChange={(event) => setRequestProfile(event.target.value as ClientProfileId)}>
+              {listClientProfiles().map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
             </select>
-            <p className="field-hint">Electron scans send this User-Agent on guarded HTTP requests. This does not emulate navigator values, viewport, touch, browser rendering, or device behavior. Browser-only scans cannot override the browser User-Agent.</p>
+            <p className="field-hint">Electron sends this User-Agent on guarded HTTP requests. Deep mode applies the matching Chromium context settings when Playwright is available. The iPhone option is Chromium with a Safari-like User-Agent, not WebKit or physical iOS. Browser-only fetch cannot override its User-Agent.</p>
             <div className="auth-cookie-row">
               <div>
                 <label htmlFor="max-pages">Max pages</label>

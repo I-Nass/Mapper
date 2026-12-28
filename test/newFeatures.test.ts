@@ -13,6 +13,7 @@ import { buildModel } from "../src/core/visual/buildModel.ts";
 import { parseHtml } from "../src/core/scan/parseHtml.ts";
 import { extractServiceWorkerRegistrations } from "../src/core/discovery/serviceWorkers.ts";
 import { parseCookieAttributes } from "../src/core/discovery/observations.ts";
+import { getClientProfile } from "../src/core/net/clientProfiles.ts";
 
 test("parseRobotsTxt extracts Allow/Disallow paths and Sitemap URLs", () => {
   const parsed = parseRobotsTxt(`
@@ -509,6 +510,14 @@ test("resolveVisualRouteUrl produces full copyable URL for the selected route", 
   assert.equal(resolveVisualRouteUrl(null, "https://youtube.com"), null);
 });
 
+test("client profiles apply mobile context and label Safari-like identity as Chromium", () => {
+  const mobile = getClientProfile("iphone-safari-like");
+  assert.equal(mobile.context.isMobile, true);
+  assert.equal(mobile.context.hasTouch, true);
+  assert.match(mobile.note, /not WebKit/);
+  assert.equal(getClientProfile("unknown").id, "mapper");
+});
+
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -692,6 +701,14 @@ test("traceCodeFlow marks the 200-function safety cap instead of reporting it as
   assert.equal(graph.truncated, true);
 });
 
+test("traceCodeFlow links input-bearing callers to called sink functions as unproven candidates", () => {
+  const graph = traceCodeFlow({
+    "https://example.test/flow.js": `function route() { const q = new URLSearchParams(location.search); render(q.get("name")); }\nfunction render(value) { document.body.innerHTML = value; }`,
+  });
+  const route = graph.functions.find((fn) => fn.name === "route");
+  assert.ok(route?.inputSinkCandidates.some((candidate) => candidate.confidence === "call-edge-candidate" && candidate.path?.join("/") === "route/render"));
+});
+
 test("extractCssFromJs and analyseDeadRoutesAndCss work", () => {
   const css = extractCssFromJs([
     "const sharedHeaderStyles = `header { display: flex; background: #fff; } .unused-hero { color: red; }`;",
@@ -766,6 +783,16 @@ test("diffSnapshots detects header grade, TLS expiry, and tracker drift", () => 
   assert.deepEqual(diff.headerGradeChanged, { before: "A", after: "C" });
   assert.deepEqual(diff.tlsValidToChanged, { before: "2027-01-01", after: "2027-06-01" });
   assert.deepEqual(diff.addedTrackers, ["Hotjar"]);
+});
+
+test("diffSnapshots detects changed resource hashes and endpoint schemas", () => {
+  const diff = diffSnapshots(
+    { routes: [], resources: ["https://x.test/app.js"], technologies: [], findings: ["Possible issue"], resourceHashes: { "https://x.test/app.js": "old" }, endpointSchemas: { "GET /api/users [api]": "{\"fields\":[\"id\"]}" }, findingSeverity: { "Possible issue": "low" } },
+    { routes: [], resources: ["https://x.test/app.js"], technologies: [], findings: ["Possible issue"], resourceHashes: { "https://x.test/app.js": "new" }, endpointSchemas: { "GET /api/users [api]": "{\"fields\":[\"id\",\"role\"]}" }, findingSeverity: { "Possible issue": "high" } },
+  );
+  assert.equal(diff.changedResources?.[0]?.url, "https://x.test/app.js");
+  assert.equal(diff.changedEndpointSchemas?.[0]?.endpoint, "GET /api/users [api]");
+  assert.equal(diff.changedFindingSeverity?.[0]?.after, "high");
 });
 
 test("migration 0007 supports finding notes, crawl frontier, and scan profiles", async () => {

@@ -13,6 +13,7 @@ import { evidenceFromCrawl, fetchRouteEvidence, resolveVisualRouteUrl } from "..
 import { CopyButton } from "../components/CopyButton.tsx";
 import { ReconstructionPreview, type ReconRenderStatus, type RuntimeEvidenceEvent } from "../components/ReconstructionPreview.tsx";
 import { readSavedView, writeSavedView } from "../savedViews.ts";
+import { downloadFile } from "../download.ts";
 
 interface VisualProps {
   session: SessionView | null;
@@ -635,6 +636,7 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
                       <div className="visual-evidence-column">
                         <h2>Isolated runtime evidence ({runtimeEvidence.length})</h2>
                         <p className="panel-note">Shim-reported behavior inside the sandbox; page code can influence its own reports. Fetch, XHR, beacon, and WebSocket APIs are mocked, while links and form submissions are blocked. The Electron desktop shell also applies a network lock. Attempted targets omit query values, storage values are never recorded, and this temporary evidence is not part of the scan.</p>
+                        {runtimeEvidence.length > 0 ? <button type="button" className="button button-secondary" onClick={() => downloadFile("mapper-runtime-trace.json", [JSON.stringify({ route, collectedAt: new Date().toISOString(), boundary: "isolated preview; mocked operations; not authoritative browser telemetry", events: runtimeEvidence }, null, 2)], "application/json;charset=utf-8")}>Export trace JSON</button> : null}
                         {runtimeEvidence.length === 0 ? <p className="panel-note">No runtime events observed yet.</p> : (
                           <ul className="result-list">
                             {runtimeEvidence.map((event, index) => <li key={`${event.time}:${index}`}><span className="kind-badge">{event.kind}</span> <code>{JSON.stringify(event.detail)}</code><p className="panel-note">{event.time}</p></li>)}

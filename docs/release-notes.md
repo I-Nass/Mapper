@@ -2,6 +2,13 @@
 
 ## Current working-tree additions after 0.5.3
 
+- Added Chromium desktop, Android-phone, and iPhone-sized client contexts for desktop scans. The iPhone profile is a Safari-like User-Agent on Chromium, not WebKit or physical iOS.
+- Added a separate SSH host inventory mode using system OpenSSH and fixed read-only commands. It requires explicit authorization and known-host trust, does not request sudo, and does not store credentials.
+- Added JSON export for the isolated preview's shim-reported runtime events.
+- Reports comparisons now include changed resource hashes, inferred endpoint-schema clues, and finding severity changes.
+- Endpoint report exports include inferred path/query/body fields and observed form metadata. Domain Recon now uses IANA RDAP bootstrap/assigned registry metadata and additional root/candidate Google Public DNS record types; registrant contact fields are omitted.
+- Input-to-sink mapping adds clearly labelled cross-function call-edge candidates; it does not prove argument/value propagation.
+- SSH vulnerability assessment, general port scanning, RDAP registry detail, full cross-engine browser emulation, and complete interprocedural taint remain outside this change.
 - Inspect can refetch an individual resource under the existing scope policy and a response-size cap. The refreshed body is available to the current review; saved session history is not rewritten automatically.
 - Evidence annotations are exported with supported report formats and the redacted JSON evidence bundle.
 - Help and README now distinguish an explicit HTTP(S) target port from port discovery, clarify TLS metadata collection, and define core evidence and network terms.
@@ -10,7 +17,7 @@
 - Added passive service-worker registration clues, cookie attribute summaries without values, and the actual request header profile used by the Node crawler. These do not represent worker runtime/cache behavior or browser client-hint emulation.
 - Saved these passive inventory records with sessions, included them in HTML/PDF/JSON/Markdown reports and redacted JSON evidence bundles, and added service-worker/cookie changes to two-session comparisons. PDF exports now list every stored resource and endpoint.
 - Endpoints now retain and display observed form action/method, field names and types, and basic validation attributes without recording field values or submitting the form.
-- Expanded domain sources (including RDAP), richer persistent domain projects, active port/service discovery, and SSH host audits remain unimplemented and are tracked separately in the feature status document.
+- Persistent domain projects/history, active port/service discovery, and SSH vulnerability auditing remain unimplemented and are tracked separately in the feature status document. Read-only SSH inventory is available.
 
 ## 0.5.3
 

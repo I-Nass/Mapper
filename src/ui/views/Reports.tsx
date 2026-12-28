@@ -186,6 +186,12 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
     }
   }
 
+  const changedEvidence = [
+    ...(diff?.changedResources ?? []).map((change) => ({ kind: "Resource body", label: change.url, before: change.before, after: change.after })),
+    ...(diff?.changedEndpointSchemas ?? []).map((change) => ({ kind: "Endpoint schema", label: change.endpoint, before: change.before, after: change.after })),
+    ...(diff?.changedFindingSeverity ?? []).map((change) => ({ kind: "Finding severity", label: change.finding, before: change.before, after: change.after })),
+  ];
+
   function handleEvidenceBundleExport(): void {
     if (selected === null || stored === null) return;
     const redactText = (value: string | null): string | null => value === null ? null : value
@@ -441,7 +447,7 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
       <section className="report-compare" aria-labelledby="changes-title">
         <h2 id="changes-title">Structural changes</h2>
         <p className="panel-note">
-          Added and removed routes, resources, endpoints, trackers, technologies and findings between the two selected sessions.
+          Added/removed evidence, changed resource hashes, and inferred endpoint-schema differences between the two selected sessions.
         </p>
         {diffNote !== null ? (
           <p className="empty-state">{diffNote}</p>
@@ -504,6 +510,12 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
                 ) : null}
               </div>
             ))}
+            {changedEvidence.length > 0 ? (
+              <div className="change-block">
+                <h3>Changed evidence</h3>
+                <ul className="result-list">{changedEvidence.slice(0, 80).map((change) => <li key={`${change.kind}:${change.label}`}><span className="kind-badge">{change.kind}</span> <strong>{change.label}</strong><p className="panel-note">Before: <code>{change.before.slice(0, 220)}</code></p><p className="panel-note">After: <code>{change.after.slice(0, 220)}</code></p></li>)}</ul>
+              </div>
+            ) : null}
           </div>
         )}
       </section>

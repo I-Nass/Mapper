@@ -19,6 +19,7 @@
     "preview": "vite preview",
     "desktop": "electron .",
     "desktop:dev": "electron . --dev",
+    "server:inventory": "node --experimental-strip-types src/core/server/sshInventoryCli.ts",
     "dist:win": "electron-builder --win portable nsis",
     "dist:linux": "electron-builder --linux AppImage deb rpm",
     "playwright:install": "node node_modules/playwright/install.js"

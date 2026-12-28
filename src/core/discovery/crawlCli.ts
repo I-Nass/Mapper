@@ -35,6 +35,7 @@ let input: {
   seedUrls?: string[];
   headers?: Record<string, string>;
   userAgent?: string;
+  clientProfile?: import("../net/clientProfiles.ts").ClientProfileId;
   cookies?: Array<{ name: string; value: string }>;
 };
 try {
@@ -74,6 +75,7 @@ try {
     seedUrls: input.seedUrls,
     headers: input.headers,
     userAgent: input.userAgent,
+    clientProfile: input.clientProfile,
     cookies: input.cookies,
     signal: controller.signal,
     onProgress:

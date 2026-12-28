@@ -249,6 +249,10 @@ ipcMain.handle("mapper:domain-recon", (_event, payload) =>
   runCli(coreScript("domain", "reconCli.ts"), payload),
 );
 
+ipcMain.handle("mapper:ssh-inventory", (_event, payload) =>
+  runCli(coreScript("server", "sshInventoryCli.ts"), payload),
+);
+
 ipcMain.handle("mapper:save-artifacts", (_event, payload) => {
   const script = coreScript("db", "saveArtifactsCli.ts");
   return new Promise((resolve, reject) => {
@@ -287,6 +291,11 @@ ipcMain.handle("mapper:select-directory", async () => {
     properties: ["openDirectory"],
     title: "Select local backend repository folder",
   });
+  return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
+});
+
+ipcMain.handle("mapper:select-ssh-key", async () => {
+  const res = await dialog.showOpenDialog({ properties: ["openFile"], title: "Select SSH private key (path only; file is not imported)" });
   return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
 });
 

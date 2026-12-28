@@ -15,6 +15,7 @@ const entryPoints = {
   saveArtifactsCli: "src/core/db/saveArtifactsCli.ts",
   authCaptureCli: "src/core/net/authCaptureCli.ts",
   whiteboxCli: "src/core/analysis/whiteboxCli.ts",
+  sshInventoryCli: "src/core/server/sshInventoryCli.ts",
 };
 
 mkdirSync("dist-core", { recursive: true });

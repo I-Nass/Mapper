@@ -79,8 +79,11 @@ export function renderMarkdownReport(input: ReportInput, template: ReportTemplat
       "",
     );
     if (artifacts.endpoints?.length) {
-      lines.push("### Endpoints", "", "| Method | Endpoint | Kind | Source |", "|---|---|---|---|");
-      for (const endpoint of artifacts.endpoints) lines.push(`| ${endpoint.method} | ${endpoint.url} | ${endpoint.kind} | ${endpoint.sourceUrl ?? "—"} |`);
+      lines.push("### Endpoints", "", "| Method | Endpoint | Kind | Inferred/observed fields | Source |", "|---|---|---|---|---|");
+      for (const endpoint of artifacts.endpoints) {
+        const fields = [...(endpoint.parameters ?? []).map((item) => `${item.name} (${item.location}, inferred)`), ...(endpoint.requestBody?.fields ?? []).map((field) => `${field} (body, inferred)`), ...(endpoint.formBehavior?.fields ?? []).map((field) => `${field.name || field.type} (${field.type}, observed)`)].join(", ") || "—";
+        lines.push(`| ${endpoint.method} | ${endpoint.url} | ${endpoint.kind} | ${fields} | ${endpoint.sourceUrl ?? "—"} |`);
+      }
       lines.push("");
     }
     if (artifacts.resources.length) {

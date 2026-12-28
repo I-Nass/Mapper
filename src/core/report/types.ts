@@ -22,7 +22,12 @@ export interface ReportArtifacts {
   annotations?: Array<{ evidenceId: string; note: string; updatedAt?: string }>;
   routes: Array<{ path: string; observed: boolean; confidence: string; source?: string }>;
   resources: Array<{ url: string; kind: string; bytes?: number | null; sha256?: string | null }>;
-  endpoints?: Array<{ url: string; method: string; kind: string; sourceUrl?: string; evidence?: string }>;
+  endpoints?: Array<{
+    url: string; method: string; kind: string; sourceUrl?: string; evidence?: string;
+    parameters?: Array<{ name: string; location: "path" | "query" | "form"; confidence: "inferred" }>;
+    requestBody?: { contentType: string; fields: string[]; confidence: "inferred" };
+    formBehavior?: { fields: Array<{ name: string; type: string }>; confidence: "observed" };
+  }>;
   serviceWorkers?: Array<{ scriptUrl: string; targetUrl?: string; scope: string | null; sourceUrl: string; confidence: string }>;
   cookieAttributes?: Array<{ route: string; name: string; domain: string | null; path: string | null; sameSite: string | null; secure: boolean; httpOnly: boolean; partitioned: boolean; valueStored: false }>;
   clientHintObservation?: { userAgent: string; accept: string; clientHintsSent: Array<{ name: string; value: string }>; note: string };

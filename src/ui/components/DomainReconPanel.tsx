@@ -77,6 +77,8 @@ export function DomainReconPanel({ onUseTarget }: DomainReconPanelProps) {
           <p className="panel-note">Candidates are names present in public certificate data, not verified live sites or proof of ownership. DNS answers do not establish that a host is in scope for a web scan.</p>
           {result.candidateLimitReached ? <p className="panel-note" role="status">The candidate display/query cap of 40 names was reached. This result is partial.</p> : null}
           {result.failedLookups.length > 0 ? <p className="panel-note" role="status">{result.failedLookups.length} lookups failed or were unavailable. Review the failure list below; the result is partial.</p> : null}
+          <h3>RDAP registration evidence</h3>
+          {result.rdap ? <div className="overview-metric-box"><p><strong>RDAP name:</strong> {result.rdap.name ?? result.domain}</p><p><strong>Statuses:</strong> {result.rdap.statuses.join(", ") || "not returned"}</p><p><strong>Nameservers:</strong> {result.rdap.nameservers.join(", ") || "not returned"}</p><p><strong>DNSSEC delegation signed:</strong> {result.rdap.delegationSigned === null ? "not returned" : result.rdap.delegationSigned ? "yes" : "no"}</p><p><strong>Events:</strong> {result.rdap.events.map((event) => `${event.action}: ${event.date}`).join(" · ") || "not returned"}</p><p className="panel-note">{result.rdap.source}. Registrant contact data is not displayed.</p></div> : <p className="empty-state">RDAP evidence unavailable; see lookup failures.</p>}
           <h3>Candidate hostnames</h3>
           {result.subdomains.length === 0 ? <p>No in-scope names were returned by the certificate-transparency source.</p> : (
             <ul className="result-list">

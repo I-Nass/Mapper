@@ -67,8 +67,11 @@ export function renderHtmlReport(input: ReportInput, now: Date = new Date()): st
           .map((resource) => `          <tr>${cell(resource.url)}${cell(resource.kind)}${cell(resource.bytes === undefined || resource.bytes === null ? "" : String(resource.bytes))}</tr>`)
           .join("\n");
   const endpointRowsHtml = artifacts === undefined || (artifacts.endpoints?.length ?? 0) === 0
-    ? `          <tr><td colspan="4">No endpoint recorded.</td></tr>`
-    : artifacts.endpoints!.map((endpoint) => `          <tr>${cell(endpoint.method)}${cell(endpoint.url)}${cell(endpoint.kind)}${cell(endpoint.sourceUrl ?? "")}</tr>`).join("\n");
+    ? `          <tr><td colspan="5">No endpoint recorded.</td></tr>`
+    : artifacts.endpoints!.map((endpoint) => {
+      const fields = [...(endpoint.parameters ?? []).map((item) => `${item.name} (${item.location}, inferred)`), ...(endpoint.requestBody?.fields ?? []).map((field) => `${field} (body, inferred)`), ...(endpoint.formBehavior?.fields ?? []).map((field) => `${field.name || field.type} (${field.type}, observed)`)];
+      return `          <tr>${cell(endpoint.method)}${cell(endpoint.url)}${cell(endpoint.kind)}${cell(fields.join(", ") || "—")}${cell(endpoint.sourceUrl ?? "")}</tr>`;
+    }).join("\n");
   const trackerRowsHtml = artifacts === undefined || (artifacts.trackers?.length ?? 0) === 0
     ? `          <tr><td colspan="4">No third-party tracker recorded.</td></tr>`
     : artifacts.trackers!.map((tracker) => `          <tr>${cell(tracker.name)}${cell(tracker.category)}${cell(tracker.sourceUrl ?? "")}${cell(tracker.line === undefined ? "" : String(tracker.line))}</tr>`).join("\n");
@@ -144,7 +147,7 @@ ${scopeRows}
       </table>
     </section>
 
-    <section id="endpoints"><h2>Discovered endpoints</h2><table><thead><tr><th scope="col">Method</th><th scope="col">Endpoint</th><th scope="col">Kind</th><th scope="col">Source</th></tr></thead><tbody>${endpointRowsHtml}</tbody></table></section>
+    <section id="endpoints"><h2>Discovered endpoints</h2><table><thead><tr><th scope="col">Method</th><th scope="col">Endpoint</th><th scope="col">Kind</th><th scope="col">Schema clues</th><th scope="col">Source</th></tr></thead><tbody>${endpointRowsHtml}</tbody></table><p>Schema clues are inferred from static source or observed form metadata; they are not server-validated contracts.</p></section>
 
     <section id="annotations"><h2>Evidence annotations</h2><table><thead><tr><th scope="col">Evidence ID</th><th scope="col">Annotation</th><th scope="col">Updated</th></tr></thead><tbody>${annotationRowsHtml}</tbody></table></section>
 

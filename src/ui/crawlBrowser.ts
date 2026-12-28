@@ -55,6 +55,7 @@ export interface CrawlRunOptions {
   sameOriginOnly?: boolean;
   /** Electron guarded requests apply this User-Agent. Browser fetch cannot override it. */
   userAgent?: string;
+  clientProfile?: import("../core/net/clientProfiles.ts").ClientProfileId;
   includeRobotsAndSitemap?: boolean;
   includePaths?: string[];
   excludePaths?: string[];
@@ -81,6 +82,7 @@ export interface CrawlChoice {
   limiterPerMinute?: number;
   sameOriginOnly?: boolean;
   userAgent?: string;
+  clientProfile?: import("../core/net/clientProfiles.ts").ClientProfileId;
   includeRobotsAndSitemap?: boolean;
   includePaths?: string[];
   excludePaths?: string[];
@@ -672,6 +674,7 @@ export async function runCrawl(startUrl: string, options: CrawlRunOptions): Prom
     limiterPerMinute: options.limiterPerMinute,
     sameOriginOnly: options.sameOriginOnly,
     userAgent: options.userAgent,
+    clientProfile: options.clientProfile,
     includeRobotsAndSitemap: options.includeRobotsAndSitemap,
     includePaths: options.includePaths,
     excludePaths: options.excludePaths,

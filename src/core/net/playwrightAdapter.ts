@@ -7,6 +7,7 @@
  */
 
 import { GuardError, type GuardCheck, type GuardOptions } from "./guard.ts";
+import { getClientProfile } from "./clientProfiles.ts";
 import {
   createBrowserGuard,
   type BlockedSubresource,
@@ -93,7 +94,7 @@ function responseStatus(response: unknown): number | null {
 
 export async function renderGuarded(
   url: string,
-  options: GuardOptions & { screenshot?: boolean; loginFlow?: LoginFlowProfile } = {},
+  options: GuardOptions & { screenshot?: boolean; loginFlow?: LoginFlowProfile; clientProfile?: string } = {},
 ): Promise<RenderResult> {
   const module = await loadPlaywright();
   if (module === null) {
@@ -106,7 +107,8 @@ export async function renderGuarded(
 
   try {
     browser = await module.chromium.launch({ headless: true });
-    const contextOptions: Record<string, unknown> = { serviceWorkers: "block" };
+    const profile = getClientProfile(options.clientProfile);
+    const contextOptions: Record<string, unknown> = { serviceWorkers: "block", ...profile.context, userAgent: options.userAgent ?? profile.userAgent };
     if (options.headers !== undefined && Object.keys(options.headers).length > 0) {
       contextOptions.extraHTTPHeaders = options.headers;
     }

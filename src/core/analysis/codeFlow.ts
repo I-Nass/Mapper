@@ -28,6 +28,8 @@ export interface FunctionNode {
   calls: string[];
   callSites: Array<{ callee: string; line: number }>;
   inputSinkCandidates: InputSinkCandidate[];
+  inputSources: string[];
+  sinkOperations: string[];
   calledBy: string[];
   reads: string[];
   writes: string[];
@@ -46,6 +48,10 @@ export interface InputSinkCandidate {
   sink: string;
   sourceLine: number;
   sinkLine: number;
+  sourceUrl?: string;
+  sinkUrl?: string;
+  path?: string[];
+  confidence?: "same-function-pattern" | "call-edge-candidate";
 }
 
 export interface CodeFlowGraph {
@@ -184,7 +190,7 @@ function detectBehaviors(fnBody: string): BehaviorTag[] {
   return tags;
 }
 
-function detectInputSinkCandidates(fnBody: string, functionLine: number): InputSinkCandidate[] {
+function inputMarkers(fnBody: string): { sources: Array<{ name: string; index: number }>; sinks: Array<{ name: string; index: number }> } {
   const sources: Array<{ name: string; index: number }> = [];
   const sinks: Array<{ name: string; index: number }> = [];
   const sourceRules: Array<[string, RegExp]> = [
@@ -203,6 +209,11 @@ function detectInputSinkCandidates(fnBody: string, functionLine: number): InputS
   ];
   for (const [name, pattern] of sourceRules) for (const match of fnBody.matchAll(pattern)) sources.push({ name, index: match.index ?? 0 });
   for (const [name, pattern] of sinkRules) for (const match of fnBody.matchAll(pattern)) sinks.push({ name, index: match.index ?? 0 });
+  return { sources, sinks };
+}
+
+function detectInputSinkCandidates(fnBody: string, functionLine: number, sourceUrl: string): InputSinkCandidate[] {
+  const { sources, sinks } = inputMarkers(fnBody);
   const candidates: InputSinkCandidate[] = [];
   for (const source of sources) {
     for (const sink of sinks) {
@@ -212,6 +223,10 @@ function detectInputSinkCandidates(fnBody: string, functionLine: number): InputS
         sink: sink.name,
         sourceLine: functionLine + lineNumberAt(fnBody, source.index) - 1,
         sinkLine: functionLine + lineNumberAt(fnBody, sink.index) - 1,
+        sourceUrl,
+        sinkUrl: sourceUrl,
+        path: ["same function"],
+        confidence: "same-function-pattern",
       });
     }
   }
@@ -337,7 +352,9 @@ export function traceCodeFlow(bodies: Record<string, string>, focusQuery?: strin
       exported: fn.exported,
       calls: [...calls],
       callSites,
-      inputSinkCandidates: detectInputSinkCandidates(inner, fn.line),
+      inputSinkCandidates: detectInputSinkCandidates(inner, fn.line, fn.sourceUrl),
+      inputSources: inputMarkers(inner).sources.map((source) => source.name),
+      sinkOperations: inputMarkers(inner).sinks.map((sink) => sink.name),
       calledBy: [],
       reads: [...reads],
       writes: [...writes],
@@ -359,6 +376,27 @@ export function traceCodeFlow(bodies: Record<string, string>, focusQuery?: strin
           if (!node.reads.includes(varName)) node.reads.push(varName);
         }
       }
+    }
+  }
+
+  // Cross-function call-edge candidates: a function with a recognized input
+  // source calls a function containing a recognized sink. This is deliberately
+  // labelled as a candidate because the analyzer does not prove argument flow.
+  const firstByName = new Map<string, FunctionNode>();
+  for (const node of nodes) if (!firstByName.has(node.name)) firstByName.set(node.name, node);
+  for (const caller of nodes) {
+    if (caller.inputSources.length === 0) continue;
+    for (const calleeName of caller.calls) {
+      const callee = firstByName.get(calleeName);
+      const sink = callee?.sinkOperations[0];
+      if (!callee || !sink) continue;
+      if (caller.inputSinkCandidates.some((candidate) => candidate.confidence === "call-edge-candidate" && candidate.sinkUrl === callee.sourceUrl && candidate.sink === sink)) continue;
+      caller.inputSinkCandidates.push({
+        source: caller.inputSources[0]!, sink,
+        sourceLine: caller.line, sinkLine: callee.line,
+        sourceUrl: caller.sourceUrl, sinkUrl: callee.sourceUrl,
+        path: [caller.name, callee.name], confidence: "call-edge-candidate",
+      });
     }
   }
 

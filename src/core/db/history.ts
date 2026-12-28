@@ -21,6 +21,9 @@ export interface SnapshotArtifactSet {
   endpoints?: string[];
   serviceWorkers?: string[];
   cookieAttributes?: string[];
+  resourceHashes?: Record<string, string>;
+  endpointSchemas?: Record<string, string>;
+  findingSeverity?: Record<string, string>;
 }
 
 export interface SnapshotDiff {
@@ -44,6 +47,9 @@ export interface SnapshotDiff {
   removedServiceWorkers?: string[];
   addedCookieAttributes?: string[];
   removedCookieAttributes?: string[];
+  changedResources?: Array<{ url: string; before: string; after: string }>;
+  changedEndpointSchemas?: Array<{ endpoint: string; before: string; after: string }>;
+  changedFindingSeverity?: Array<{ finding: string; before: string; after: string }>;
 }
 
 export interface SnapshotRow {
@@ -64,6 +70,21 @@ export function diffSnapshots(before: SnapshotArtifactSet, after: SnapshotArtifa
   const afterGrade = after.headerGrade ?? null;
   const beforeTls = before.tlsValidTo ?? null;
   const afterTls = after.tlsValidTo ?? null;
+  const changedResources = Object.keys(before.resourceHashes ?? {}).flatMap((url) => {
+    const oldHash = before.resourceHashes?.[url];
+    const newHash = after.resourceHashes?.[url];
+    return oldHash && newHash && oldHash !== newHash ? [{ url, before: oldHash, after: newHash }] : [];
+  }).sort((a, b) => a.url.localeCompare(b.url));
+  const changedEndpointSchemas = Object.keys(before.endpointSchemas ?? {}).flatMap((endpoint) => {
+    const oldSchema = before.endpointSchemas?.[endpoint];
+    const newSchema = after.endpointSchemas?.[endpoint];
+    return oldSchema && newSchema && oldSchema !== newSchema ? [{ endpoint, before: oldSchema, after: newSchema }] : [];
+  }).sort((a, b) => a.endpoint.localeCompare(b.endpoint));
+  const changedFindingSeverity = Object.keys(before.findingSeverity ?? {}).flatMap((finding) => {
+    const oldSeverity = before.findingSeverity?.[finding];
+    const newSeverity = after.findingSeverity?.[finding];
+    return oldSeverity && newSeverity && oldSeverity !== newSeverity ? [{ finding, before: oldSeverity, after: newSeverity }] : [];
+  }).sort((a, b) => a.finding.localeCompare(b.finding));
   return {
     addedRoutes: difference(after.routes, before.routes),
     removedRoutes: difference(before.routes, after.routes),
@@ -85,6 +106,9 @@ export function diffSnapshots(before: SnapshotArtifactSet, after: SnapshotArtifa
     removedServiceWorkers: difference(before.serviceWorkers ?? [], after.serviceWorkers ?? []),
     addedCookieAttributes: difference(after.cookieAttributes ?? [], before.cookieAttributes ?? []),
     removedCookieAttributes: difference(before.cookieAttributes ?? [], after.cookieAttributes ?? []),
+    changedResources,
+    changedEndpointSchemas,
+    changedFindingSeverity,
   };
 }
 
@@ -103,6 +127,13 @@ export async function saveArtifactSnapshot(db: Database, sessionId: string): Pro
     endpoints: [...new Set(artifacts.endpoints.map((endpoint) => `${endpoint.method.toUpperCase()} ${endpoint.url} [${endpoint.kind}]`))].sort(),
     serviceWorkers: [...new Set(artifacts.serviceWorkers.map((worker) => `${worker.targetUrl ?? worker.scriptUrl} [${worker.scope ?? "browser default"}]`))].sort(),
     cookieAttributes: [...new Set(artifacts.cookieAttributes.map((cookie) => `${cookie.route} ${cookie.name} [Secure=${cookie.secure}; HttpOnly=${cookie.httpOnly}; SameSite=${cookie.sameSite ?? "not set"}]`))].sort(),
+    resourceHashes: Object.fromEntries(artifacts.resources.filter((resource) => resource.sha256).map((resource) => [resource.url, resource.sha256 as string])),
+    endpointSchemas: Object.fromEntries(artifacts.endpoints.map((endpoint) => {
+      const name = `${endpoint.method.toUpperCase()} ${endpoint.url} [${endpoint.kind}]`;
+      const schema = JSON.stringify({ parameters: endpoint.parameters ?? [], requestBody: endpoint.requestBody ?? null, formBehavior: endpoint.formBehavior ?? null });
+      return [name, schema];
+    })),
+    findingSeverity: Object.fromEntries(artifacts.findings.map((finding) => [finding.title, finding.severity])),
   };
 
   const result = await db.query<SnapshotRow>(

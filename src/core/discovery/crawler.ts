@@ -43,6 +43,7 @@ import { parseOpenApiSpec } from "./parseOpenApi.ts";
 import { extractSsrState, type SsrStateBlob } from "./parseSsrState.ts";
 import { extractServiceWorkerRegistrations, type ServiceWorkerRegistrationEvidence } from "./serviceWorkers.ts";
 import { parseCookieAttributes, type ClientHintObservation, type CookieAttributeObservation } from "./observations.ts";
+import { getClientProfile, type ClientProfileId } from "../net/clientProfiles.ts";
 import { DEFAULT_MODE, isPathInScope, resolveCrawlMode, selectRouteCandidates, type DiscoveryMode } from "./modes.ts";
 import { canonicalizeUrl } from "./url.ts";
 
@@ -132,6 +133,7 @@ export interface CrawlOptions {
   headers?: Record<string, string>;
   /** Overrides only the HTTP User-Agent; this is not full browser emulation. */
   userAgent?: string;
+  clientProfile?: ClientProfileId;
   /** Cookies for an authorized authenticated session. Held in memory only. */
   cookies?: Array<{ name: string; value: string; domain?: string }>;
   /**
@@ -476,7 +478,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
         headers: options.headers,
         cookies: options.cookies,
-        userAgent: options.userAgent,
+        userAgent: options.userAgent ?? getClientProfile(options.clientProfile).userAgent,
         ...(resource.kind === "js" || resource.kind === "sourcemap" ? { maxResponseBytes: maxJsBytes } : {}),
       });
       checks.push(...result.checks);
@@ -700,7 +702,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
         headers: options.headers,
         cookies: options.cookies,
-        userAgent: options.userAgent,
+        userAgent: options.userAgent ?? getClientProfile(options.clientProfile).userAgent,
       });
       checks.push(...res.checks);
       if (res.status >= 200 && res.status < 300 && res.body.trim() !== "") {
@@ -891,7 +893,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
         headers: options.headers,
         cookies: options.cookies,
-        userAgent: options.userAgent,
+        userAgent: options.userAgent ?? getClientProfile(options.clientProfile).userAgent,
       });
       durationMs = Date.now() - t0;
       checks.push(...result.checks);
@@ -1004,6 +1006,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
           limiter,
           headers: options.headers,
           cookies: options.cookies,
+          userAgent: options.userAgent ?? getClientProfile(options.clientProfile).userAgent,
+          clientProfile: options.clientProfile,
           screenshot: true,
           loginFlow: options.loginFlow,
         });
@@ -1091,6 +1095,8 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         limiter,
         headers: options.headers,
         cookies: options.cookies,
+        userAgent: options.userAgent ?? getClientProfile(options.clientProfile).userAgent,
+        clientProfile: options.clientProfile,
         screenshot: true,
         loginFlow: options.loginFlow,
       });
@@ -1182,12 +1188,12 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     serviceWorkers: serviceWorkers.length > 0 ? serviceWorkers : undefined,
     cookieAttributes: cookieAttributes.length > 0 ? cookieAttributes : undefined,
     clientHintObservation: {
-      userAgent: options.userAgent ?? "Mapper/0.1 (authorized reconnaissance)",
+      userAgent: options.userAgent ?? getClientProfile(options.clientProfile).userAgent,
       accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       clientHintsSent: Object.entries(options.headers ?? {})
         .filter(([name]) => /^sec-ch-/i.test(name))
         .map(([name, value]) => ({ name: name.toLowerCase(), value: value.slice(0, 300) })),
-      note: "These are the Node crawler request headers. They do not represent a browser profile or browser-generated client hints.",
+      note: `${getClientProfile(options.clientProfile).note} Only explicitly configured Sec-CH headers are listed; browser-generated client hints are not inferred.`,
     },
     ssrStates: ssrStates.length > 0 ? ssrStates : undefined,
     tls: tlsInfo,

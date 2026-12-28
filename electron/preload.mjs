@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   fetchRoute: (payload) => ipcRenderer.invoke("mapper:fetch-route", payload),
   fetchResource: (payload) => ipcRenderer.invoke("mapper:fetch-resource", payload),
   domainRecon: (payload) => ipcRenderer.invoke("mapper:domain-recon", payload),
+  sshInventory: (payload) => ipcRenderer.invoke("mapper:ssh-inventory", payload),
+  selectSshKey: () => ipcRenderer.invoke("mapper:select-ssh-key"),
   saveArtifacts: (payload) => ipcRenderer.invoke("mapper:save-artifacts", payload),
   captureAuth: (payload) => ipcRenderer.invoke("mapper:capture-auth", payload),
   whiteboxCorrelate: (payload) => ipcRenderer.invoke("mapper:whitebox-correlate", payload),

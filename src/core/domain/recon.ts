@@ -3,7 +3,7 @@
  * public metadata services; it never connects to discovered web hosts.
  */
 
-export type DomainRecordType = "CT" | "A" | "AAAA" | "MX" | "NS" | "TXT" | "CAA";
+export type DomainRecordType = "CT" | "A" | "AAAA" | "MX" | "NS" | "TXT" | "CAA" | "CNAME" | "SOA" | "HTTPS" | "SVCB";
 
 export interface DomainEvidence {
   id: string;
@@ -22,12 +22,14 @@ export interface DomainReconResult {
   queriedNames: number;
   failedLookups: Array<{ name: string; type: string; reason: string }>;
   sources: string[];
+  rdap: { name: string | null; statuses: string[]; events: Array<{ action: string; date: string }>; nameservers: string[]; delegationSigned: boolean | null; source: string } | null;
   completedAt: string;
 }
 
-const DNS_TYPES: readonly Exclude<DomainRecordType, "CT">[] = ["A", "AAAA", "MX", "NS", "TXT", "CAA"];
+const DNS_TYPES: readonly Exclude<DomainRecordType, "CT">[] = ["A", "AAAA", "MX", "NS", "TXT", "CAA", "CNAME", "SOA", "HTTPS", "SVCB"];
 const CT_SOURCE = "crt.sh certificate-transparency search";
 const DNS_SOURCE = "Google Public DNS-over-HTTPS";
+const RDAP_BOOTSTRAP = "IANA RDAP DNS bootstrap";
 const MAX_CANDIDATES = 40;
 
 export function normalizeReconDomain(input: string): string {
@@ -78,7 +80,7 @@ interface DnsResponse { Answer?: DnsAnswer[] }
 interface CtEntry { name_value?: string; common_name?: string }
 
 function dnsTypeNumber(type: Exclude<DomainRecordType, "CT">): number {
-  return ({ A: 1, NS: 2, MX: 15, TXT: 16, AAAA: 28, CAA: 257 } as const)[type];
+  return ({ A: 1, NS: 2, CNAME: 5, SOA: 6, MX: 15, TXT: 16, AAAA: 28, CAA: 257, SVCB: 64, HTTPS: 65 } as const)[type];
 }
 
 export async function runDomainRecon(input: string, fetcher: typeof fetch = fetch): Promise<DomainReconResult> {
@@ -88,6 +90,7 @@ export async function runDomainRecon(input: string, fetcher: typeof fetch = fetc
   const failedLookups: DomainReconResult["failedLookups"] = [];
   let subdomains: string[] = [];
   let candidateLimitReached = false;
+  let rdap: DomainReconResult["rdap"] = null;
 
   try {
     const ct = await readJson(`https://crt.sh/?q=%25.${encodeURIComponent(domain)}&output=json`, fetcher);
@@ -114,6 +117,40 @@ export async function runDomainRecon(input: string, fetcher: typeof fetch = fetc
     failedLookups.push({ name: domain, type: "CT", reason: error instanceof Error ? error.message : String(error) });
   }
 
+  try {
+    const bootstrap = await readJson("https://data.iana.org/rdap/dns.json", fetcher) as { services?: unknown };
+    const tld = domain.split(".").at(-1) ?? "";
+    const services = Array.isArray(bootstrap.services) ? bootstrap.services as unknown[] : [];
+    const bases = services.flatMap((service) => {
+      if (!Array.isArray(service) || !Array.isArray(service[0]) || !Array.isArray(service[1])) return [];
+      return (service[0] as unknown[]).includes(tld) ? service[1].filter((value): value is string => typeof value === "string") : [];
+    });
+    const baseText = bases[0];
+    if (!baseText) throw new Error(`IANA RDAP bootstrap has no registry service for .${tld}.`);
+    const base = new URL(baseText);
+    if (base.protocol !== "https:" || base.username || base.password || isIpHostname(base.hostname) || /(?:^|\.)(?:localhost|local|internal)$/i.test(base.hostname)) {
+      throw new Error("IANA bootstrap returned a registry URL that failed the HTTPS host check.");
+    }
+    const rdapUrl = new URL(`domain/${encodeURIComponent(domain)}`, base.href.endsWith("/") ? base : new URL(`${base.href}/`));
+    const record = await readJson(rdapUrl.toString(), fetcher) as {
+      ldhName?: unknown; status?: unknown; events?: unknown; nameservers?: unknown; secureDNS?: { delegationSigned?: unknown };
+    };
+    rdap = {
+      name: typeof record.ldhName === "string" ? record.ldhName : domain,
+      statuses: Array.isArray(record.status) ? record.status.filter((value): value is string => typeof value === "string").slice(0, 30) : [],
+      events: Array.isArray(record.events) ? record.events.flatMap((event) => {
+        if (typeof event !== "object" || event === null) return [];
+        const item = event as { eventAction?: unknown; eventDate?: unknown };
+        return typeof item.eventAction === "string" && typeof item.eventDate === "string" ? [{ action: item.eventAction.slice(0, 80), date: item.eventDate.slice(0, 80) }] : [];
+      }).slice(0, 30) : [],
+      nameservers: Array.isArray(record.nameservers) ? record.nameservers.flatMap((server) => typeof server === "object" && server !== null && typeof (server as { ldhName?: unknown }).ldhName === "string" ? [(server as { ldhName: string }).ldhName] : []).slice(0, 100) : [],
+      delegationSigned: typeof record.secureDNS?.delegationSigned === "boolean" ? record.secureDNS.delegationSigned : null,
+      source: `${RDAP_BOOTSTRAP} → ${base.hostname}`,
+    };
+  } catch (error) {
+    failedLookups.push({ name: domain, type: "RDAP", reason: error instanceof Error ? error.message : String(error) });
+  }
+
   const names = [domain, ...subdomains];
   let cursor = 0;
   const workers = Array.from({ length: 4 }, async () => {
@@ -121,7 +158,7 @@ export async function runDomainRecon(input: string, fetcher: typeof fetch = fetc
       const index = cursor++;
       if (index >= names.length) return;
       const name = names[index];
-      const types: readonly Exclude<DomainRecordType, "CT">[] = name === domain ? DNS_TYPES : ["A", "AAAA"];
+      const types: readonly Exclude<DomainRecordType, "CT">[] = name === domain ? DNS_TYPES : ["A", "AAAA", "CNAME"];
       for (const type of types) {
         try {
           const query = new URL("https://dns.google/resolve");
@@ -147,7 +184,12 @@ export async function runDomainRecon(input: string, fetcher: typeof fetch = fetc
     records,
     queriedNames: names.length,
     failedLookups,
-    sources: [CT_SOURCE, DNS_SOURCE],
+    sources: [CT_SOURCE, DNS_SOURCE, RDAP_BOOTSTRAP],
+    rdap,
     completedAt: new Date().toISOString(),
   };
+}
+
+function isIpHostname(hostname: string): boolean {
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) || hostname.includes(":");
 }
