@@ -1,6 +1,6 @@
 # Mapper release notes
 
-## Current working-tree additions after 0.5.3
+## 0.5.4
 
 - Added Chromium desktop, Android-phone, and iPhone-sized client contexts for desktop scans. The iPhone profile is a Safari-like User-Agent on Chromium, not WebKit or physical iOS.
 - Added a separate SSH host inventory mode using system OpenSSH and fixed read-only commands. It requires explicit authorization and known-host trust, does not request sudo, and does not store credentials.
