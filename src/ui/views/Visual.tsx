@@ -3,6 +3,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { parseHtml } from "../../core/scan/parseHtml.ts";
 import { associateCss } from "../../core/visual/cssAssociate.ts";
 import { extractCssFromJs } from "../../core/visual/cssInJs.ts";
+import {
+  analyseOfflinePostureChecks,
+  buildOfflineSandboxHtml,
+} from "../../core/visual/offlineClone.ts";
 import { scoreArc } from "../../core/visual/arc.ts";
 import { buildReconBundle, type ReconMode } from "../../core/visual/bundle.ts";
 import type { Device } from "../../core/visual/reconstruct.ts";
@@ -62,6 +66,40 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
   const [loading, setLoading] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [showVisualDiff, setShowVisualDiff] = useState(false);
+  const [offlineCloneOpen, setOfflineCloneOpen] = useState(false);
+  const [offlineFullScreen, setOfflineFullScreen] = useState(false);
+  const [inspectedElement, setInspectedElement] = useState<{
+    tag: string;
+    id: string;
+    className: string;
+    text: string;
+    html: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!offlineCloneOpen) return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as {
+        type?: string;
+        tag?: string;
+        id?: string;
+        className?: string;
+        text?: string;
+        html?: string;
+      } | null;
+      if (data && data.type === "mapper:offline-inspect" && typeof data.tag === "string") {
+        setInspectedElement({
+          tag: data.tag,
+          id: data.id ?? "",
+          className: data.className ?? "",
+          text: data.text ?? "",
+          html: data.html ?? "",
+        });
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [offlineCloneOpen]);
 
   useEffect(() => {
     if (session) writeSavedView(`visual:${session.sessionId}`, { device, customSize, viewportWidth, viewportHeight, mode });
@@ -125,6 +163,27 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
   }, [evidence]);
 
   const effectiveCss = evidence ? (evidence.css.trim() !== "" ? evidence.css : extractedCssInJs) : "";
+
+  const offlineCloneDoc = useMemo(() => {
+    if (!offlineCloneOpen || !evidence || evidence.error !== null) return null;
+    return buildOfflineSandboxHtml({
+      title: evidence.title ?? route ?? "Offline Snapshot",
+      baseUrl: evidence.finalUrl,
+      html: evidence.html,
+      css: effectiveCss,
+      enableInspector: true,
+    });
+  }, [offlineCloneOpen, evidence, route, effectiveCss]);
+
+  const offlinePostureChecks = useMemo(() => {
+    if (!evidence || evidence.error !== null) return [];
+    const routeHdrs = (route ? crawl?.routeHeaders?.[route] : undefined) ?? crawl?.responseHeaders;
+    return analyseOfflinePostureChecks({
+      url: evidence.finalUrl,
+      html: evidence.html,
+      headers: routeHdrs,
+    });
+  }, [evidence, route, crawl]);
 
   const bundle = useMemo(() => {
     if (route === null || evidence === null || evidence.error !== null) {
@@ -445,15 +504,112 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
               <button
                 key={entry.id}
                 type="button"
-                className={`button ${mode === entry.id ? "button-primary" : "button-secondary"}`}
-                aria-pressed={mode === entry.id}
-                onClick={() => setMode(entry.id)}
+                className={`button ${!offlineCloneOpen && mode === entry.id ? "button-primary" : "button-secondary"}`}
+                aria-pressed={!offlineCloneOpen && mode === entry.id}
+                onClick={() => {
+                  setOfflineCloneOpen(false);
+                  setMode(entry.id);
+                }}
               >
                 {entry.label}
               </button>
             ))}
+            <button
+              type="button"
+              className={`button ${offlineCloneOpen ? "button-primary" : "button-secondary"}`}
+              aria-pressed={offlineCloneOpen}
+              onClick={() => {
+                setOfflineCloneOpen((v) => !v);
+                setInspectedElement(null);
+              }}
+            >
+              Offline Sandbox Clone &amp; Inspector
+            </button>
           </div>
-          <p className="panel-note">{MODES.find((entry) => entry.id === mode)?.note}</p>
+          <p className="panel-note">
+            {offlineCloneOpen
+              ? "Self-contained offline DOM + CSS snapshot inside a network-locked sandbox. Click any UI element inside the frame to inspect its HTML and classes."
+              : MODES.find((entry) => entry.id === mode)?.note}
+          </p>
+
+          {offlineCloneOpen && offlineCloneDoc !== null ? (
+            <section
+              className={`overview-metric-box ${offlineFullScreen ? "offline-sandbox-fullscreen" : ""}`}
+              aria-label="Offline sandbox clone"
+            >
+              <div className="visual-pane-header" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+                <strong>Offline Sandbox Snapshot — {route}</strong>
+                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => setOfflineFullScreen((v) => !v)}
+                  >
+                    {offlineFullScreen ? "Exit full screen" : "Fit to screen"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() =>
+                      downloadFile(
+                        `mapper-offline-clone-${(route ?? "page").replace(/[^a-z0-9]+/gi, "_")}.html`,
+                        [offlineCloneDoc],
+                        "text/html;charset=utf-8",
+                      )
+                    }
+                  >
+                    Download Offline HTML
+                  </button>
+                </div>
+              </div>
+              <iframe
+                title={`Offline sandbox clone of ${route}`}
+                sandbox="allow-scripts"
+                srcDoc={offlineCloneDoc}
+                style={{
+                  width: "100%",
+                  height: offlineFullScreen ? "70vh" : "520px",
+                  border: "1px solid var(--line)",
+                  borderRadius: "8px",
+                  background: "#fff",
+                }}
+              />
+              {inspectedElement ? (
+                <div className="overview-metric-box" style={{ marginTop: "0.65rem" }}>
+                  <strong>
+                    Inspected UI Element: <code>&lt;{inspectedElement.tag}&gt;</code>
+                    {inspectedElement.id ? ` #${inspectedElement.id}` : ""}
+                    {inspectedElement.className ? ` .${inspectedElement.className.split(/\s+/).join(".")}` : ""}
+                  </strong>
+                  {inspectedElement.text ? <p className="panel-note">Text: {inspectedElement.text}</p> : null}
+                  <pre className="code-preview">{inspectedElement.html}</pre>
+                </div>
+              ) : (
+                <p className="panel-note" style={{ marginTop: "0.5rem" }}>
+                  Tip: Click any element inside the offline sandbox frame above to inspect its tag, classes, and HTML.
+                </p>
+              )}
+              {offlinePostureChecks.length > 0 ? (
+                <div style={{ marginTop: "0.75rem" }}>
+                  <strong>Defensive Posture Verification (Captured Headers &amp; DOM)</strong>
+                  <ul className="result-list">
+                    {offlinePostureChecks.map((chk) => (
+                      <li key={chk.id}>
+                        <span
+                          className={`severity-badge severity-${
+                            chk.status === "verified-risk" ? "medium" : chk.status === "protected" ? "info" : "low"
+                          }`}
+                        >
+                          {chk.status}
+                        </span>{" "}
+                        <strong>{chk.title}</strong> — {chk.detail}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
 
           {(() => {
             const activeBundle = forcedComponentBundle ?? bundle ?? offlineSynthesis!;

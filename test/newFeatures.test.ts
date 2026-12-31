@@ -945,3 +945,78 @@ test("renderPdfReport includes full finding details, indicators, TLS, and templa
   assert.equal(scanKindLabel({ scanKind: "domain" }), "Domain recon");
   assert.equal(scanKindLabel({ scanKind: "ssh" }), "SSH inventory");
 });
+
+import { diffSshInventories, parseSshInventory } from "../src/core/server/sshParser.ts";
+import { analyseDomainPosture } from "../src/core/domain/posture.ts";
+import { analyseOfflinePostureChecks, buildOfflineSandboxHtml } from "../src/core/visual/offlineClone.ts";
+
+test("parseSshInventory and diffSshInventories parse listeners, services, containers, and diffs", () => {
+  const before = [
+    "## system",
+    "Linux app1 6.8.0 x86_64 GNU/Linux",
+    "## operating-system",
+    'PRETTY_NAME="Ubuntu 24.04 LTS"',
+    "## listening-sockets",
+    "tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:*",
+    "tcp LISTEN 0 128 127.0.0.1:5432 0.0.0.0:*",
+    "## running-services",
+    "nginx.service loaded active running A high performance web server",
+    "## containers",
+    "api\tnode:22\t0.0.0.0:3000->3000/tcp",
+    "## web-vhosts",
+    "default.conf",
+  ].join("\n");
+  const after = `${before}\n## listening-sockets\ntcp LISTEN 0 128 0.0.0.0:443 0.0.0.0:*`;
+  const parsed = parseSshInventory(before);
+  assert.equal(parsed.osName, "Ubuntu 24.04 LTS");
+  assert.equal(parsed.listeners.length, 2);
+  assert.equal(parsed.listeners[0].exposure, "public");
+  assert.equal(parsed.listeners[1].exposure, "loopback");
+  assert.equal(parsed.services[0].unit, "nginx.service");
+  assert.equal(parsed.containers.length, 1);
+  assert.deepEqual(parsed.vhosts, ["default.conf"]);
+
+  const diff = diffSshInventories(before, after);
+  assert.ok(diff.addedListeners.some((l) => l.includes(":443")));
+});
+
+test("analyseDomainPosture grades SPF/CAA/DNSSEC, clusters providers, and flags dangling CNAMEs", () => {
+  const summary = analyseDomainPosture({
+    domain: "example.org",
+    subdomains: ["blog.example.org"],
+    candidateLimitReached: false,
+    queriedNames: 2,
+    failedLookups: [],
+    sources: ["crt.sh", "Google Public DNS"],
+    completedAt: "2026-12-31T00:00:00.000Z",
+    rdap: { name: "example.org", statuses: [], events: [], nameservers: ["ns1.cloudflare.com"], delegationSigned: true, source: "IANA" },
+    records: [
+      { id: "1", name: "example.org", type: "TXT", value: "v=spf1 include:_spf.google.com -all", source: "DNS", confidence: "observed" },
+      { id: "2", name: "example.org", type: "NS", value: "ns1.cloudflare.com", source: "DNS", confidence: "observed" },
+      { id: "3", name: "blog.example.org", type: "CNAME", value: "old-site.github.io.", source: "DNS", confidence: "observed" },
+    ],
+  });
+  assert.equal(summary.checks.find((c) => c.id === "spf")?.status, "pass");
+  assert.equal(summary.checks.find((c) => c.id === "dnssec")?.status, "pass");
+  assert.ok(summary.providers.some((p) => p.provider === "Cloudflare"));
+  assert.equal(summary.danglingCnames.length, 1);
+  assert.equal(summary.danglingCnames[0].provider, "GitHub Pages");
+});
+
+test("buildOfflineSandboxHtml and analyseOfflinePostureChecks verify framing and form posture passively", () => {
+  const html = `<html><head><title>App</title></head><body><script>alert(1)</script><form method="post"><input name="email"></form><a href="https://ext.example" target="_blank">Link</a></body></html>`;
+  const cloned = buildOfflineSandboxHtml({
+    title: "App",
+    baseUrl: "https://example.com/",
+    html,
+    css: "body { color: #111; }",
+  });
+  assert.ok(!cloned.includes("alert(1)"), "original scripts must be stripped");
+  assert.ok(cloned.includes("body { color: #111; }"));
+  assert.ok(cloned.includes("mapper:offline-inspect"));
+
+  const checks = analyseOfflinePostureChecks({ url: "https://example.com/", html, headers: {} });
+  assert.equal(checks.find((c) => c.id === "framing-posture")?.status, "verified-risk");
+  assert.equal(checks.find((c) => c.id === "csrf-form-hint")?.status, "verified-risk");
+  assert.equal(checks.find((c) => c.id === "tabnabbing")?.status, "info");
+});

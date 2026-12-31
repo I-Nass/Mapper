@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { CommandPalette } from "./components/CommandPalette.tsx";
 import { FirstRunNote } from "./components/FirstRunNote.tsx";
@@ -6,26 +6,27 @@ import { StatusBar } from "./components/StatusBar.tsx";
 import { TargetForm } from "./components/TargetForm.tsx";
 import { TopNav, type TabId } from "./components/TopNav.tsx";
 import { markFirstRunSeen, shouldShowFirstRunNote } from "./firstRun.ts";
-import { Help } from "./views/Help.tsx";
 import { runScan, type ScanAuth } from "./scanBrowser.ts";
 import { runCrawl, type CrawlChoice } from "./crawlBrowser.ts";
 import type { CrawlProgress, CrawlResult } from "../core/discovery/crawler.ts";
 import { reanalyseSingleResource } from "../core/discovery/reanalyseFile.ts";
 import { loadPersistedScan, persistScan } from "./data.ts";
 import { setBrowserScope } from "./guardedFetch.ts";
-import { Endpoints } from "./views/Endpoints.tsx";
 import { Overview } from "./views/Overview.tsx";
-import { Reports } from "./views/Reports.tsx";
-import { ScanHistory } from "./views/ScanHistory.tsx";
 import { SessionView as SessionPanel } from "./views/SessionView.tsx";
-import { Structure } from "./views/Structure.tsx";
-import { Technology } from "./views/Technology.tsx";
-import { Design } from "./views/Design.tsx";
-import { Visual } from "./views/Visual.tsx";
 import { loadSessions, saveSessions, type SessionView } from "./session.ts";
 import type { RoleScanProfile } from "./roleProfiles.ts";
 import { refetchResource } from "./resourceRefetch.ts";
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
+
+const Structure = lazy(() => import("./views/Structure.tsx").then((m) => ({ default: m.Structure })));
+const Visual = lazy(() => import("./views/Visual.tsx").then((m) => ({ default: m.Visual })));
+const Endpoints = lazy(() => import("./views/Endpoints.tsx").then((m) => ({ default: m.Endpoints })));
+const Technology = lazy(() => import("./views/Technology.tsx").then((m) => ({ default: m.Technology })));
+const Design = lazy(() => import("./views/Design.tsx").then((m) => ({ default: m.Design })));
+const ScanHistory = lazy(() => import("./views/ScanHistory.tsx").then((m) => ({ default: m.ScanHistory })));
+const Reports = lazy(() => import("./views/Reports.tsx").then((m) => ({ default: m.Reports })));
+const Help = lazy(() => import("./views/Help.tsx").then((m) => ({ default: m.Help })));
 
 function storageOrNull(): Storage | null {
   try {
@@ -409,6 +410,7 @@ export function App() {
           {firstRun ? (
             <FirstRunNote onDismiss={handleDismissFirstRun} onOpenHelp={() => setTab("help")} />
           ) : null}
+        <Suspense fallback={<section className="panel"><p className="panel-note">Loading view…</p></section>}>
         {tab === "overview" ? (
           <Overview
             session={session}
@@ -488,6 +490,7 @@ export function App() {
           />
         ) : null}
         {tab === "help" ? <Help /> : null}
+        </Suspense>
         </div>
       </main>
 

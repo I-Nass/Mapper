@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
+import { analyseDomainPosture } from "../../core/domain/posture.ts";
 import { runDomainRecon, type DomainReconResult } from "../../core/domain/recon.ts";
 import { CopyButton } from "./CopyButton.tsx";
 
@@ -22,6 +23,7 @@ export function DomainReconPanel({ onUseTarget, onRecorded }: DomainReconPanelPr
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<DomainReconResult | null>(null);
+  const posture = useMemo(() => (result ? analyseDomainPosture(result) : null), [result]);
 
   async function run(): Promise<void> {
     setRunning(true);
@@ -81,6 +83,49 @@ export function DomainReconPanel({ onUseTarget, onRecorded }: DomainReconPanelPr
           {result.failedLookups.length > 0 ? <p className="panel-note" role="status">{result.failedLookups.length} lookups failed or were unavailable. Review the failure list below; the result is partial.</p> : null}
           <h3>RDAP registration evidence</h3>
           {result.rdap ? <div className="overview-metric-box"><p><strong>RDAP name:</strong> {result.rdap.name ?? result.domain}</p><p><strong>Statuses:</strong> {result.rdap.statuses.join(", ") || "not returned"}</p><p><strong>Nameservers:</strong> {result.rdap.nameservers.join(", ") || "not returned"}</p><p><strong>DNSSEC delegation signed:</strong> {result.rdap.delegationSigned === null ? "not returned" : result.rdap.delegationSigned ? "yes" : "no"}</p><p><strong>Events:</strong> {result.rdap.events.map((event) => `${event.action}: ${event.date}`).join(" · ") || "not returned"}</p><p className="panel-note">{result.rdap.source}. Registrant contact data is not displayed.</p></div> : <p className="empty-state">RDAP evidence unavailable; see lookup failures.</p>}
+          {posture ? (
+            <>
+              <h3>DNS &amp; Email Security Posture</h3>
+              <ul className="result-list">
+                {posture.checks.map((chk) => (
+                  <li key={chk.id}>
+                    <span className={`severity-badge severity-${chk.status === "pass" ? "info" : chk.status === "warn" ? "medium" : "low"}`}>
+                      {chk.status}
+                    </span>{" "}
+                    <strong>{chk.label}</strong> — {chk.detail}
+                  </li>
+                ))}
+              </ul>
+              {posture.providers.length > 0 ? (
+                <>
+                  <h3>Hosting &amp; CDN Provider Clusters</h3>
+                  <ul className="result-list">
+                    {posture.providers.map((cluster) => (
+                      <li key={cluster.provider}>
+                        <span className="kind-badge">{cluster.provider}</span>{" "}
+                        {cluster.matches.slice(0, 8).join(", ")}
+                        {cluster.matches.length > 8 ? ` (+${cluster.matches.length - 8} more)` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {posture.danglingCnames.length > 0 ? (
+                <>
+                  <h3>Passive Dangling CNAME Hints ({posture.danglingCnames.length})</h3>
+                  <ul className="result-list">
+                    {posture.danglingCnames.map((hint, idx) => (
+                      <li key={`${hint.subdomain}-${idx}`}>
+                        <span className="severity-badge severity-medium">inferred</span>{" "}
+                        <code>{hint.subdomain}</code> → <code>{hint.target}</code> ({hint.provider})
+                        <p className="panel-note">{hint.note}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </>
+          ) : null}
           <h3>Candidate hostnames</h3>
           {result.subdomains.length === 0 ? <p>No in-scope names were returned by the certificate-transparency source.</p> : (
             <ul className="result-list">

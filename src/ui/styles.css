@@ -1755,6 +1755,14 @@ th {
   margin-top: 0.5rem;
 }
 
+.offline-sandbox-fullscreen {
+  position: fixed;
+  inset: 1rem;
+  z-index: 180;
+  overflow: auto;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.35);
+}
+
 .visual-evidence-panel {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

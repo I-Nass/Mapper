@@ -28,6 +28,9 @@ const REMOTE_INVENTORY = [
   "printf '%s\\n' '## operating-system'; cat /etc/os-release 2>/dev/null || true",
   "printf '%s\\n' '## listening-sockets'; ss -lntuH 2>/dev/null || netstat -lntu 2>/dev/null || true",
   "printf '%s\\n' '## running-services'; systemctl list-units --type=service --state=running --plain --no-legend --no-pager 2>/dev/null | sed -n '1,150p' || true",
+  "printf '%s\\n' '## containers'; (docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}' 2>/dev/null || podman ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}' 2>/dev/null) | sed -n '1,60p' || true",
+  "printf '%s\\n' '## timers'; systemctl list-timers --plain --no-legend --no-pager 2>/dev/null | sed -n '1,40p' || true",
+  "printf '%s\\n' '## web-vhosts'; ls -1 /etc/nginx/sites-enabled /etc/nginx/conf.d /etc/apache2/sites-enabled 2>/dev/null | sed -n '1,80p' || true",
 ].join("; ");
 
 function validHost(host: string): boolean {
