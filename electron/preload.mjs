@@ -19,6 +19,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   captureAuth: (payload) => ipcRenderer.invoke("mapper:capture-auth", payload),
   whiteboxCorrelate: (payload) => ipcRenderer.invoke("mapper:whitebox-correlate", payload),
   selectDirectory: () => ipcRenderer.invoke("mapper:select-directory"),
+  aiChat: (payload) => ipcRenderer.invoke("mapper:ai-chat", payload),
+  aiSaveKey: (payload) => ipcRenderer.invoke("mapper:ai-save-key", payload),
+  aiLoadKey: (provider) => ipcRenderer.invoke("mapper:ai-load-key", provider),
+  aiClearKey: (provider) => ipcRenderer.invoke("mapper:ai-clear-key", provider),
   setPreviewNetworkLock: (on) => ipcRenderer.invoke("mapper:preview-lock", on),
   onMenuAction: (listener) => {
     const handler = (_event, action) => listener(action);

@@ -1020,3 +1020,66 @@ test("buildOfflineSandboxHtml and analyseOfflinePostureChecks verify framing and
   assert.equal(checks.find((c) => c.id === "csrf-form-hint")?.status, "verified-risk");
   assert.equal(checks.find((c) => c.id === "tabnabbing")?.status, "info");
 });
+
+import {
+  AI_PRESETS,
+  buildAttachedContextText,
+  callAiProvider,
+  redactAiText,
+} from "../src/core/ai/assistant.ts";
+
+test("redactAiText and buildAttachedContextText scrub secrets and estimate tokens", () => {
+  const raw = `Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoiYSJ9.sig1234567890\nCookie: sid=secret123\napiKey: "AIzaSyTest12345678901234567890123456789"`;
+  const redacted = redactAiText(raw);
+  assert.ok(!redacted.includes("AIzaSyTest"));
+  assert.ok(!redacted.includes("sid=secret123"));
+  assert.ok(redacted.includes("[REDACTED"));
+
+  const built = buildAttachedContextText(
+    [{ id: "1", kind: "finding", title: "Key leak", content: raw }],
+    true,
+  );
+  assert.ok(built.estimatedTokens > 0);
+  assert.ok(!built.text.includes("AIzaSyTest"));
+  assert.ok(AI_PRESETS.length >= 4);
+});
+
+test("callAiProvider routes OpenAI and Ollama payloads cleanly with mock fetch", async () => {
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("openai.com")) {
+      return new Response(JSON.stringify({ choices: [{ message: { content: "Defensive triage reply" } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ message: { content: "Offline Ollama reply" } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  const openaiReply = await callAiProvider(
+    {
+      provider: "openai",
+      model: "gpt-4o-mini",
+      apiKey: "sk-test-key",
+      systemPrompt: "Defensive assistant",
+      messages: [{ role: "user", content: "Summarize" }],
+    },
+    mockFetch,
+  );
+  assert.equal(openaiReply, "Defensive triage reply");
+
+  const ollamaReply = await callAiProvider(
+    {
+      provider: "ollama",
+      model: "llama3.1",
+      apiKey: "",
+      systemPrompt: "Defensive assistant",
+      messages: [{ role: "user", content: "Summarize" }],
+    },
+    mockFetch,
+  );
+  assert.equal(ollamaReply, "Offline Ollama reply");
+});

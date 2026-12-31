@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import type { AiContextItem } from "../../core/ai/assistant.ts";
 import { listScanProfiles, saveScanProfile, type ScanProfileRow } from "../../core/db/artifactRepository.ts";
 import { CRAWL_MODES, DEFAULT_MODE, presetOf, type DiscoveryMode } from "../../core/discovery/modes.ts";
 import { getDatabase } from "../db.ts";
@@ -21,10 +22,11 @@ import { getClientProfile, listClientProfiles, type ClientProfileId } from "../.
 interface TargetFormProps {
   onStart: (session: SessionView, auth?: ScanAuth, crawl?: CrawlChoice) => void;
   onRecordSession?: (session: SessionView) => void;
+  onSendToAi?: (item: AiContextItem) => void;
 }
 
 /** New Reconnaissance form (Section 25.5). */
-export function TargetForm({ onStart, onRecordSession }: TargetFormProps) {
+export function TargetForm({ onStart, onRecordSession, onSendToAi }: TargetFormProps) {
   const preferences = useMemo(() => loadPreferences(), []);
   const [url, setUrl] = useState("");
   const [localScope, setLocalScope] = useState(false);
@@ -234,6 +236,7 @@ export function TargetForm({ onStart, onRecordSession }: TargetFormProps) {
       </p>
 
       <DomainReconPanel
+        onSendToAi={onSendToAi}
         onUseTarget={(nextUrl) => {
           setUrl(nextUrl);
           window.scrollTo({ top: 0, behavior: "smooth" });
@@ -259,6 +262,7 @@ export function TargetForm({ onStart, onRecordSession }: TargetFormProps) {
         }}
       />
       <SshInventoryPanel
+        onSendToAi={onSendToAi}
         onRecorded={(inv) => {
           onRecordSession?.({
             sessionId: `ssh-${Date.now().toString(36)}`,

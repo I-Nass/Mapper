@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import type { AiContextItem } from "../../core/ai/assistant.ts";
 import { detectSourceLanguage, formatSourceWithParser, type SourceLanguage } from "../../core/analysis/formatSource.ts";
 import { CopyButton } from "./CopyButton.tsx";
 
@@ -11,6 +12,7 @@ interface SourceContextDrawerProps {
   onClose: () => void;
   onTraceCodeFlow?: (query: string) => void;
   onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
+  onSendToAi?: (item: AiContextItem) => void;
   truncated?: boolean;
 }
 
@@ -33,6 +35,7 @@ export function SourceContextDrawer({
   onClose,
   onTraceCodeFlow,
   onRefetchResource,
+  onSendToAi,
   truncated = false,
 }: SourceContextDrawerProps) {
   const isSourceMapEntry = sourceUrl.includes(".map#");
@@ -211,6 +214,22 @@ export function SourceContextDrawer({
               onClick={() => onTraceCodeFlow(fileHintOf(sourceUrl))}
             >
               Trace in Code Flow →
+            </button>
+          ) : null}
+          {onSendToAi && body ? (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() =>
+                onSendToAi({
+                  id: `source:${sourceUrl}`,
+                  kind: "source",
+                  title: fileHintOf(sourceUrl),
+                  content: `URL: ${sourceUrl}\n${effectiveTargetLine ? `Target line: ${effectiveTargetLine}\n` : ""}\n${(displayText ?? body).slice(0, 3500)}`,
+                })
+              }
+            >
+              Send to AI
             </button>
           ) : null}
           <CopyButton label={isSourceMapEntry ? "Copy source reference" : "Copy URL"} value={sourceUrl} />

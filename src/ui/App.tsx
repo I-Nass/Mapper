@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
+import type { AiContextItem } from "../core/ai/assistant.ts";
+import { AiSideChat } from "./components/AiSideChat.tsx";
 import { CommandPalette } from "./components/CommandPalette.tsx";
 import { FirstRunNote } from "./components/FirstRunNote.tsx";
 import { StatusBar } from "./components/StatusBar.tsx";
@@ -53,15 +55,28 @@ export function App() {
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [aiContext, setAiContext] = useState<AiContextItem[]>([]);
   const [codeFlowRequest, setCodeFlowRequest] = useState<{ query: string; nonce: number } | null>(null);
   const crawlAbortRef = useRef<AbortController | null>(null);
   const lastStartRef = useRef<{ next: SessionView; auth?: ScanAuth; crawl?: CrawlChoice } | null>(null);
+
+  function handleSendToAi(item: AiContextItem) {
+    setAiContext((prev) => {
+      const rest = prev.filter((entry) => entry.id !== item.id);
+      return [...rest, item].slice(-12);
+    });
+    setAiChatOpen(true);
+  }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen((open) => !open);
+      } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        setAiChatOpen((open) => !open);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -394,7 +409,14 @@ export function App() {
 
   return (
     <div className="app">
-      <TopNav tab={tab} onTab={setTab} session={session} onOpenPalette={() => setPaletteOpen(true)} />
+      <TopNav
+        tab={tab}
+        onTab={setTab}
+        session={session}
+        onOpenPalette={() => setPaletteOpen(true)}
+        onToggleAiChat={() => setAiChatOpen((v) => !v)}
+        aiChatOpen={aiChatOpen}
+      />
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -429,7 +451,7 @@ export function App() {
             onRescanSeeds={handleCoverageRescan}
           />
         ) : null}
-        {tab === "new" ? <TargetForm onStart={handleStart} onRecordSession={handleRecordAuxiliarySession} /> : null}
+        {tab === "new" ? <TargetForm onStart={handleStart} onRecordSession={handleRecordAuxiliarySession} onSendToAi={handleSendToAi} /> : null}
         {tab === "structure" ? (
           <Structure
             session={session}
@@ -443,7 +465,7 @@ export function App() {
           />
         ) : null}
         {tab === "visual" ? (
-          <Visual session={session} crawl={crawlResult} route={selectedRoute} />
+          <Visual session={session} crawl={crawlResult} route={selectedRoute} onSendToAi={handleSendToAi} />
         ) : null}
         {tab === "resources" ? (
           <SessionPanel
@@ -454,6 +476,7 @@ export function App() {
             scanning={scanning}
             onOpenCodeFlow={handleOpenCodeFlow}
             onRefetchResource={handleRefetchResource}
+            onSendToAi={handleSendToAi}
           />
         ) : null}
         {tab === "endpoints" ? (
@@ -470,6 +493,7 @@ export function App() {
             scanning={scanning}
             onOpenCodeFlow={handleOpenCodeFlow}
             onRefetchResource={handleRefetchResource}
+            onSendToAi={handleSendToAi}
           />
         ) : null}
         {tab === "history" ? (
@@ -495,6 +519,14 @@ export function App() {
       </main>
 
       <StatusBar session={session} />
+      <AiSideChat
+        open={aiChatOpen}
+        onClose={() => setAiChatOpen(false)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        contextItems={aiContext}
+        onRemoveContext={(id) => setAiContext((prev) => prev.filter((item) => item.id !== id))}
+        onClearContext={() => setAiContext([])}
+      />
       {settingsOpen ? <SettingsDialog onClose={() => setSettingsOpen(false)} /> : null}
     </div>
   );

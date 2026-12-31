@@ -8,8 +8,9 @@
  * in src/core/net in a later phase, over IPC.
  */
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell } from "electron";
 import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -292,6 +293,97 @@ ipcMain.handle("mapper:select-directory", async () => {
     title: "Select local backend repository folder",
   });
   return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
+});
+
+function aiKeyPath(provider) {
+  const safe = String(provider || "default").replace(/[^a-z0-9_-]/gi, "");
+  return join(app.getPath("userData"), `mapper-ai-key-${safe}.enc`);
+}
+
+ipcMain.handle("mapper:ai-save-key", (_event, payload) => {
+  if (!safeStorage.isEncryptionAvailable()) {
+    return { saved: false, reason: "OS keychain encryption is unavailable on this platform." };
+  }
+  const file = aiKeyPath(payload?.provider);
+  mkdirSync(dirname(file), { recursive: true });
+  const encrypted = safeStorage.encryptString(String(payload?.apiKey ?? ""));
+  writeFileSync(file, encrypted);
+  return { saved: true };
+});
+
+ipcMain.handle("mapper:ai-load-key", (_event, provider) => {
+  const file = aiKeyPath(provider);
+  if (!existsSync(file) || !safeStorage.isEncryptionAvailable()) return null;
+  try {
+    return safeStorage.decryptString(readFileSync(file));
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle("mapper:ai-clear-key", (_event, provider) => {
+  const file = aiKeyPath(provider);
+  if (existsSync(file)) {
+    try { unlinkSync(file); } catch { /* ignore */ }
+  }
+  return true;
+});
+
+ipcMain.handle("mapper:ai-chat", async (_event, payload) => {
+  const { provider, model, apiKey, baseUrl, systemPrompt, messages } = payload ?? {};
+  const key = String(apiKey ?? "").trim();
+  if (provider !== "ollama" && key === "") {
+    throw new Error("Paste an API key in Settings → AI Assistant before sending a message.");
+  }
+  if (provider === "openai" || provider === "openrouter") {
+    const endpoint = baseUrl || (provider === "openrouter" ? "https://openrouter.ai/api/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, messages: [{ role: "system", content: systemPrompt }, ...(messages ?? [])] }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (!res.ok) throw new Error(`Provider returned HTTP ${res.status}: ${(await res.text()).slice(0, 240)}`);
+    const data = await res.json();
+    return data?.choices?.[0]?.message?.content?.trim() || "(Empty response)";
+  }
+  if (provider === "anthropic") {
+    const res = await fetch(baseUrl || "https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model, max_tokens: 1500, system: systemPrompt, messages: messages ?? [] }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (!res.ok) throw new Error(`Anthropic returned HTTP ${res.status}: ${(await res.text()).slice(0, 240)}`);
+    const data = await res.json();
+    return (data?.content ?? []).map((c) => c.text ?? "").join("").trim() || "(Empty response)";
+  }
+  if (provider === "gemini") {
+    const base = baseUrl || "https://generativelanguage.googleapis.com/v1beta";
+    const url = `${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: (messages ?? []).map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (!res.ok) throw new Error(`Gemini returned HTTP ${res.status}: ${(await res.text()).slice(0, 240)}`);
+    const data = await res.json();
+    return (data?.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("").trim() || "(Empty response)";
+  }
+  const ollamaBase = String(baseUrl || "http://127.0.0.1:11434").replace(/\/$/, "");
+  const res = await fetch(`${ollamaBase}/api/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model, stream: false, messages: [{ role: "system", content: systemPrompt }, ...(messages ?? [])] }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error(`Ollama returned HTTP ${res.status}: ${(await res.text()).slice(0, 240)}`);
+  const data = await res.json();
+  return data?.message?.content?.trim() || "(Empty response)";
 });
 
 ipcMain.handle("mapper:select-ssh-key", async () => {

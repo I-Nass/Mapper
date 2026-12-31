@@ -35,9 +35,11 @@ interface TopNavProps {
   onTab: (tab: TabId) => void;
   session: SessionView | null;
   onOpenPalette?: () => void;
+  onToggleAiChat?: () => void;
+  aiChatOpen?: boolean;
 }
 
-export function TopNav({ tab, onTab, session, onOpenPalette }: TopNavProps) {
+export function TopNav({ tab, onTab, session, onOpenPalette, onToggleAiChat, aiChatOpen = false }: TopNavProps) {
   return (
     <header className="top-nav">
       <div className="brand">
@@ -82,6 +84,17 @@ export function TopNav({ tab, onTab, session, onOpenPalette }: TopNavProps) {
             title="Quick jump (Ctrl+K)"
           >
             Jump… <kbd>Ctrl+K</kbd>
+          </button>
+        ) : null}
+        {onToggleAiChat ? (
+          <button
+            type="button"
+            className="nav-search-btn"
+            aria-pressed={aiChatOpen}
+            onClick={onToggleAiChat}
+            title="Toggle optional BYOK AI Side-Chat (Ctrl+Shift+A)"
+          >
+            {aiChatOpen ? "Hide AI" : "AI Chat"}
           </button>
         ) : null}
         <ScopeChip session={session} />

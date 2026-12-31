@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import type { AiContextItem } from "../../core/ai/assistant.ts";
 import { parseHtml } from "../../core/scan/parseHtml.ts";
 import { associateCss } from "../../core/visual/cssAssociate.ts";
 import { extractCssFromJs } from "../../core/visual/cssInJs.ts";
@@ -23,6 +24,7 @@ interface VisualProps {
   session: SessionView | null;
   crawl?: CrawlResult | null;
   route: string | null;
+  onSendToAi?: (item: AiContextItem) => void;
 }
 
 const MODES: ReadonlyArray<{ id: ReconMode; label: string; note: string }> = [
@@ -49,7 +51,7 @@ function setPreviewNetworkLock(on: boolean): void {
   void api?.setPreviewNetworkLock?.(on);
 }
 
-export function Visual({ session, crawl = null, route }: VisualProps) {
+export function Visual({ session, crawl = null, route, onSendToAi }: VisualProps) {
   const saved = readSavedView(`visual:${session?.sessionId ?? "global"}`, { device: "desktop" as Device, customSize: false, viewportWidth: 1280, viewportHeight: 800, mode: "inert" as ReconMode });
   const [device, setDevice] = useState<Device>(saved.device);
   const [customSize, setCustomSize] = useState(saved.customSize);
@@ -560,6 +562,30 @@ export function Visual({ session, crawl = null, route }: VisualProps) {
                   >
                     Download Offline HTML
                   </button>
+                  {onSendToAi ? (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() =>
+                        onSendToAi({
+                          id: `visual:${route ?? "page"}`,
+                          kind: "visual",
+                          title: `Offline Sandbox ${route ?? "/"}`,
+                          content: [
+                            `Route: ${route ?? "/"} (${evidence?.finalUrl ?? ""})`,
+                            inspectedElement ? `Inspected element: <${inspectedElement.tag}> ${inspectedElement.html}` : "",
+                            offlinePostureChecks.length > 0
+                              ? `Posture checks:\n${offlinePostureChecks.map((c) => `- [${c.status}] ${c.title}: ${c.detail}`).join("\n")}`
+                              : "",
+                          ]
+                            .filter(Boolean)
+                            .join("\n\n"),
+                        })
+                      }
+                    >
+                      Send to AI
+                    </button>
+                  ) : null}
                 </div>
               </div>
               <iframe

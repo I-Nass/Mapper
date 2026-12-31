@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import type { AiContextItem } from "../../core/ai/assistant.ts";
 import { analyseVulnerabilityIndicators, type VulnerabilityIndicator } from "../../core/analysis/vulnIndicators.ts";
 import type { WhiteboxCorrelationResult } from "../../core/analysis/whiteboxCorrelate.ts";
 import { buildFrameworkChecklists } from "../../core/exposure/checklists.ts";
@@ -44,6 +45,7 @@ interface SessionPanelProps {
   scanning?: boolean;
   onOpenCodeFlow?: (query: string) => void;
   onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
+  onSendToAi?: (item: AiContextItem) => void;
 }
 
 /** A session view. The chip stays visible on every view (Section 25.5). */
@@ -55,6 +57,7 @@ export function SessionView({
   scanning = false,
   onOpenCodeFlow,
   onRefetchResource,
+  onSendToAi,
 }: SessionPanelProps) {
   const title = TITLES[view];
   const hasData = result !== null || crawl !== null;
@@ -92,9 +95,9 @@ export function SessionView({
       {!scanning && failure !== null ? <p className="panel-note">Scan failed: {failure}</p> : null}
       {!scanning && hasData ? (
         view === "resources" ? (
-          <ResourcesBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} onRefetchResource={onRefetchResource} />
+          <ResourcesBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} onRefetchResource={onRefetchResource} onSendToAi={onSendToAi} />
         ) : view === "findings" ? (
-          <FindingsBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} onRefetchResource={onRefetchResource} />
+          <FindingsBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} onRefetchResource={onRefetchResource} onSendToAi={onSendToAi} />
         ) : (
           <StructureFallback result={result} crawl={crawl} />
         )
@@ -133,12 +136,14 @@ function ResourcesBody({
   crawl,
   onOpenCodeFlow,
   onRefetchResource,
+  onSendToAi,
 }: {
   session: SessionRecord;
   result: ScanResult | null;
   crawl: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
   onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
+  onSendToAi?: (item: AiContextItem) => void;
 }) {
   const saved = readSavedView(`resources:${session.sessionId}`, { mimeFilter: "all", sizeFilter: "all" as const, duplicatesOnly: false, bodySearch: "", bodyRegex: false, showHeaders: false });
   const [mimeFilter, setMimeFilter] = useState(saved.mimeFilter);
@@ -240,6 +245,7 @@ function ResourcesBody({
             onClose={() => setPreviewUrl(null)}
             onTraceCodeFlow={onOpenCodeFlow}
             onRefetchResource={onRefetchResource}
+            onSendToAi={onSendToAi}
           />
         ) : null}
 
@@ -461,12 +467,14 @@ function FindingsBody({
   crawl,
   onOpenCodeFlow,
   onRefetchResource,
+  onSendToAi,
 }: {
   session: SessionRecord;
   result: ScanResult | null;
   crawl: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
   onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
+  onSendToAi?: (item: AiContextItem) => void;
 }) {
   const evidenceIndex = useMemo(() => crawl ? buildEvidenceIndex(crawl) : [], [crawl]);
   const saved = readSavedView(`findings:${session.sessionId}`, { severityFilter: "all" as const, categoryFilter: "all", locationFilter: "", indicatorConfidence: "all" as const, showSourceComments: false });
@@ -766,6 +774,7 @@ function FindingsBody({
           onClose={() => setInspectContext(null)}
           onTraceCodeFlow={onOpenCodeFlow}
           onRefetchResource={onRefetchResource}
+          onSendToAi={onSendToAi}
         />
       ) : null}
 
@@ -901,6 +910,22 @@ function FindingsBody({
                       >
                         Trace in Code Flow →
                       </button>
+                    ) : null}{" "}
+                    {onSendToAi ? (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() =>
+                          onSendToAi({
+                            id: `finding:${finding.title}:${finding.sourceUrl ?? ""}`,
+                            kind: "finding",
+                            title: `[${finding.severity}] ${finding.title}`,
+                            content: `Category: ${finding.category}\nDetail: ${finding.detail ?? ""}\nLocation: ${finding.sourceUrl ?? ""}${finding.line ? `:${finding.line}` : ""}\nEvidence: ${finding.evidence ?? ""}`,
+                          })
+                        }
+                      >
+                        Send to AI
+                      </button>
                     ) : null}
                   </p>
                 ) : null}
@@ -999,6 +1024,22 @@ function FindingsBody({
                         onClick={() => onOpenCodeFlow(ind.sourceUrl!.split(/[#/]/).pop() ?? ind.title)}
                       >
                         Trace in Code Flow →
+                      </button>
+                    ) : null}{" "}
+                    {onSendToAi ? (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() =>
+                          onSendToAi({
+                            id: `indicator:${ind.id}`,
+                            kind: "indicator",
+                            title: `[${ind.cwe}] ${ind.title}`,
+                            content: `Severity: ${ind.severity} (${ind.confidence})\nDetail: ${ind.detail}\nLocation: ${ind.sourceUrl ?? ""}${ind.line ? `:${ind.line}` : ""}\nEvidence: ${ind.evidence}\nRemediation: ${ind.remediation}`,
+                          })
+                        }
+                      >
+                        Send to AI
                       </button>
                     ) : null}
                   </p>
