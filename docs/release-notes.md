@@ -1,5 +1,15 @@
 # Mapper release notes
 
+## 0.6.0
+
+- Expanded PDF report export with word-wrapping, template options, full finding details/status/notes, Vulnerability & Susceptibility Indicators, TLS & security header grade, unpacked source maps, trackers, and Domain/SSH summaries.
+- Added single-file Refetch & Re-analyse (`reanalyseFile.ts`) in Resources to re-run exposure, endpoint, indicator, component, and source-map analysis on one file without re-crawling the site.
+- Added migration `0012_scan_kind.sql` and unified `web` / `domain` / `ssh` / `role` scan-type badges and filter pills in Scan History and Overview.
+- Added Visual Offline Sandbox Clone mode with Fit-to-Screen, click-to-inspect UI element overlay, Download Offline HTML, and passive defensive posture verification (clickjacking/framing, POST CSRF hints, reverse tabnabbing, iframe sandbox, mixed content).
+- Added structured SSH inventory parser (`sshParser.ts` for public vs loopback listeners, services, containers, vhosts, and two-snapshot diffing) and Domain Recon DNS/Email security posture scorecard (`SPF`/`DMARC`/`CAA`/`DNSSEC`), provider/CDN clustering, and passive dangling CNAME hints.
+- Added optional, hidden-by-default BYOK AI Side-Chat (`Ctrl+Shift+A` / TopNav toggle) supporting OpenAI, Anthropic, Google Gemini, OpenRouter, and local Ollama via Electron IPC, opt-in OS keychain encryption (`safeStorage`), strict secret/cookie/JWT redaction gate, defensive focus presets, and Send-to-AI buttons across the UI.
+- Code-split heavy views with `React.lazy` + `Suspense` (bringing the main Vite chunk under 500 kB) and centralized build-time version injection (`__APP_VERSION__`).
+
 ## 0.5.4
 
 - Added Chromium desktop, Android-phone, and iPhone-sized client contexts for desktop scans. The iPhone profile is a Safari-like User-Agent on Chromium, not WebKit or physical iOS.
