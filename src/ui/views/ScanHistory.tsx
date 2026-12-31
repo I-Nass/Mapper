@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { exportEncryptedSession, importEncryptedSession } from "../../core/db/bundleArchive.ts";
 import { ScopeChip } from "../components/ScopeChip.tsx";
 import { downloadFile } from "../download.ts";
-import { formatTime, toHistoryRows, type SessionView } from "../session.ts";
+import { formatTime, scanKindLabel, toHistoryRows, type ScanKind, type SessionView } from "../session.ts";
 
 interface ScanHistoryProps {
   sessions: readonly SessionView[];
@@ -14,6 +14,7 @@ interface ScanHistoryProps {
 
 export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHistoryProps) {
   const [query, setQuery] = useState("");
+  const [kindFilter, setKindFilter] = useState<"all" | ScanKind | "role">("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [archived, setArchived] = useState<string[]>([]);
@@ -38,6 +39,9 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
     const q = query.trim().toLowerCase();
     return allRows.filter((row) => {
       if (!showArchived && archived.includes(row.sessionId)) return false;
+      const entry = sessions.find((item) => item.sessionId === row.sessionId);
+      if (kindFilter === "role" && !entry?.roleProfileName) return false;
+      if (kindFilter !== "all" && kindFilter !== "role" && row.scanKind !== kindFilter) return false;
       if (q !== "" && !row.targetUrl.toLowerCase().includes(q) && !row.reason.toLowerCase().includes(q)) {
         return false;
       }
@@ -45,7 +49,7 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
       if (dateTo !== "" && row.startedAt.slice(0, 10) > dateTo) return false;
       return true;
     });
-  }, [allRows, query, dateFrom, dateTo, archived, showArchived]);
+  }, [allRows, sessions, kindFilter, query, dateFrom, dateTo, archived, showArchived]);
 
   function toggleSelect(sessionId: string): void {
     setSelectedIds((prev) => {
@@ -63,6 +67,28 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
       </p>
 
       {allRows.length > 0 ? (
+        <>
+        <div className="view-toggle" role="group" aria-label="Filter by scan type">
+          {(
+            [
+              ["all", "All"],
+              ["web", "Web crawl"],
+              ["domain", "Domain recon"],
+              ["ssh", "SSH inventory"],
+              ["role", "Role sub-scan"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`button ${kindFilter === id ? "button-primary" : "button-secondary"}`}
+              aria-pressed={kindFilter === id}
+              onClick={() => setKindFilter(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="endpoint-controls">
           <input
             type="search"
@@ -98,6 +124,7 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
             </button>
           ) : null}
         </div>
+        </>
       ) : null}
 
       {rows.length === 0 ? (
@@ -110,6 +137,7 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
               <tr>
                 {onCompare ? <th scope="col">Diff</th> : null}
                 <th scope="col">Time</th>
+                <th scope="col">Type</th>
                 <th scope="col">Target</th>
                 <th scope="col">Local scope</th>
                 <th scope="col">Reason</th>
@@ -135,6 +163,9 @@ export function ScanHistory({ sessions, onOpen, onDelete, onCompare }: ScanHisto
                       </td>
                     ) : null}
                     <td>{formatTime(row.startedAt)}</td>
+                    <td>
+                      <span className="kind-badge">{scanKindLabel(entry ?? { scanKind: row.scanKind })}</span>
+                    </td>
                     <td className="cell-url">{row.targetUrl}{entry?.roleProfileName || entry?.scanLabel ? <p className="panel-note"><span className="kind-badge">{entry.roleProfileName ? `${entry.roleProfileName} child scan` : entry.scanLabel}</span>{entry.parentSessionId ? ` Parent: ${entry.parentSessionId}` : ""}</p> : null}</td>
                     <td>
                       <span className={row.localScope === "Yes" ? "flag flag-on" : "flag"}>

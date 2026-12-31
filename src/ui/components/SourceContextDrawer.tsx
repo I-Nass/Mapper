@@ -10,7 +10,7 @@ interface SourceContextDrawerProps {
   highlightText?: string | null;
   onClose: () => void;
   onTraceCodeFlow?: (query: string) => void;
-  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
   truncated?: boolean;
 }
 

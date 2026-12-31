@@ -869,3 +869,79 @@ test("parseSourceMap skips node_modules and unpacks app files beyond index 30", 
   assert.ok(unpacked.sourceSnippets?.some((s) => s.path === "src/App.js"));
   assert.ok(unpacked.sourceSnippets?.some((s) => s.path === "src/firebaseConfig.js"));
 });
+
+import { reanalyseSingleResource } from "../src/core/discovery/reanalyseFile.ts";
+import { renderPdfReport } from "../src/core/report/pdfReport.ts";
+import { APP_TAG } from "../src/core/version.ts";
+import { scanKindLabel } from "../src/ui/session.ts";
+
+test("reanalyseSingleResource analyses one JS file in isolation and reports delta", () => {
+  const res = reanalyseSingleResource({
+    url: "https://example.com/static/app.js",
+    targetUrl: "https://example.com",
+    oldBody: `console.log("old");`,
+    newBody: `const key = "AIzaSyTest12345678901234567890123456789"; fetch("/api/v2/orders");`,
+    contentType: "application/javascript",
+  });
+  assert.equal(res.changed, true);
+  assert.ok(res.findings.some((f) => f.title === "Possible Google API key"));
+  assert.ok(res.endpoints.some((e) => e.url.includes("/api/v2/orders")));
+  assert.ok(res.summary.includes("Content changed"));
+});
+
+test("renderPdfReport includes full finding details, indicators, TLS, and template options", () => {
+  const bytes = renderPdfReport(
+    {
+      target: { url: "https://example.com" },
+      session: { startedAt: "2026-12-31T00:00:00.000Z", scanKind: "web" },
+      scope: { enabled: false, policyVersion: "1.0" },
+      artifacts: {
+        routes: [{ path: "/app", observed: true, confidence: "observed", source: "html-link" }],
+        resources: [{ url: "https://example.com/app.js", kind: "js", bytes: 4200, sha256: "abcdef123456" }],
+        technologies: [{ name: "React", evidence: ["bundle"] }],
+        tls: { protocol: "TLSv1.3", cipher: "TLS_AES_256_GCM_SHA384", issuer: "Let's Encrypt", validTo: "2027-03-01" },
+        headerGrade: "B",
+        sourceMaps: [{ mapUrl: "https://example.com/app.js.map", sourcesCount: 12, componentsCount: 5, routesCount: 3 }],
+        findings: [
+          {
+            category: "secret-like",
+            severity: "high",
+            title: "Possible Google API key",
+            detail: "Found in bundle",
+            evidence: "[redacted:1234]",
+            redacted: true,
+            status: "verified",
+            note: "Rotate before launch",
+            sourceUrl: "https://example.com/app.js",
+            line: 42,
+          },
+        ],
+        indicators: [
+          {
+            severity: "medium",
+            confidence: "inferred",
+            cwe: "CWE-639",
+            title: "Predictable numeric resource ID",
+            sourceUrl: "https://example.com/app.js",
+            line: 12,
+            evidence: "/api/orders/123",
+            remediation: "Verify server-side ownership checks.",
+          },
+        ],
+        reconstructions: [],
+      },
+    },
+    new Date("2026-12-31T00:00:00.000Z"),
+    { engagementTitle: "Q4 Web Audit", executiveSummary: "Summary paragraph.", redactionProfile: "strict" },
+  );
+  const text = new TextDecoder("latin1").decode(bytes);
+  assert.ok(text.includes("Q4 Web Audit"));
+  assert.ok(text.includes("Rotate before launch"));
+  assert.ok(text.includes("REDACTED-STRICT"));
+  assert.ok(text.includes("CWE-639"));
+  assert.ok(text.includes("TLSv1.3"));
+  assert.ok(text.includes("Unpacked source maps"));
+  assert.ok(APP_TAG.startsWith("v"));
+  assert.equal(scanKindLabel({ scanKind: "domain" }), "Domain recon");
+  assert.equal(scanKindLabel({ scanKind: "ssh" }), "SSH inventory");
+});

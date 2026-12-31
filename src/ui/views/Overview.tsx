@@ -7,7 +7,8 @@ import { ScopeChip } from "../components/ScopeChip.tsx";
 import type { TabId } from "../components/TopNav.tsx";
 import { getDatabase, getDatabaseRecoveryWarning } from "../db.ts";
 import type { ScanResult } from "../scanBrowser.ts";
-import { formatTime, type SessionView } from "../session.ts";
+import { APP_TAG } from "../../core/version.ts";
+import { formatTime, scanKindLabel, type SessionView } from "../session.ts";
 import { suggestCoverageRescans } from "../../core/discovery/coverageSuggestions.ts";
 
 interface OverviewProps {
@@ -76,8 +77,8 @@ export function Overview({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { tag_name?: string; html_url?: string };
       const latest = data.tag_name ?? "";
-      if (!latest || latest === "v0.5.4") {
-        setUpdateStatus({ label: "Up to date (v0.5.4)" });
+      if (!latest || latest === APP_TAG) {
+        setUpdateStatus({ label: `Up to date (${APP_TAG})` });
       } else {
         setUpdateStatus({ label: `Update available: ${latest}`, url: data.html_url });
       }
@@ -272,11 +273,29 @@ export function Overview({
       ) : (
         <>
           <p className="panel-note">
+            <span className="kind-badge">{scanKindLabel(session)}</span>{" "}
             Target <strong>{session.targetUrl}</strong> · Started {formatTime(session.startedAt)} · Address class:{" "}
             {session.addressClass}
             {crawl?.rendering ? ` · Rendering: ${crawl.rendering.summary.model}` : ""}
             {crawl?.cancelled ? " · Cancelled (partial results)" : ""}
           </p>
+          {session.domainSummary ? (
+            <div className="overview-metric-box" style={{ marginTop: "0.75rem" }}>
+              <strong>Domain Recon Summary — {session.domainSummary.domain}</strong>
+              <p className="panel-note">
+                {session.domainSummary.subdomains.length} candidate subdomain(s) · {session.domainSummary.recordCount} DNS/CT record(s) · Completed {formatTime(session.domainSummary.completedAt)}
+              </p>
+            </div>
+          ) : null}
+          {session.sshSummary ? (
+            <div className="overview-metric-box" style={{ marginTop: "0.75rem" }}>
+              <strong>SSH Inventory Summary — {session.sshSummary.username}@{session.sshSummary.host}:{session.sshSummary.port}</strong>
+              <p className="panel-note">
+                Exit code {session.sshSummary.exitCode} · Collected {formatTime(session.sshSummary.collectedAt)}
+              </p>
+              <pre className="code-preview">{session.sshSummary.stdout.slice(0, 2000)}</pre>
+            </div>
+          ) : null}
           {session.roleProfileName || session.scanLabel ? <div className="scope-banner"><strong>{session.roleProfileName ? `${session.roleProfileName} role sub-scan` : session.scanLabel}</strong><p>Linked to parent session {session.parentSessionId ?? "unavailable"}. {session.roleProfileName ? "Role paths are discovery hints; this result does not confirm role access." : "This is a targeted scan seeded from evidence gaps in its parent session."}</p>{sessions.find((entry) => entry.sessionId === session.parentSessionId) ? <button type="button" className="button button-secondary" onClick={() => onOpenSession(sessions.find((entry) => entry.sessionId === session.parentSessionId)!)}>Open parent session</button> : null}</div> : null}
 
           <div className="form-actions" role="group" aria-label="Quick actions">

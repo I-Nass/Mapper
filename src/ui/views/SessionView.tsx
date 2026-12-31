@@ -43,7 +43,7 @@ interface SessionPanelProps {
   crawl?: CrawlResult | null;
   scanning?: boolean;
   onOpenCodeFlow?: (query: string) => void;
-  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
 }
 
 /** A session view. The chip stays visible on every view (Section 25.5). */
@@ -138,13 +138,15 @@ function ResourcesBody({
   result: ScanResult | null;
   crawl: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
-  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
 }) {
   const saved = readSavedView(`resources:${session.sessionId}`, { mimeFilter: "all", sizeFilter: "all" as const, duplicatesOnly: false, bodySearch: "", bodyRegex: false, showHeaders: false });
   const [mimeFilter, setMimeFilter] = useState(saved.mimeFilter);
   const [sizeFilter, setSizeFilter] = useState<"all" | "small" | "medium" | "large">(saved.sizeFilter);
   const [duplicatesOnly, setDuplicatesOnly] = useState(saved.duplicatesOnly);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [refetchStatus, setRefetchStatus] = useState<Record<string, string>>({});
+  const [refetchingUrl, setRefetchingUrl] = useState<string | null>(null);
   const [bodySearch, setBodySearch] = useState(saved.bodySearch);
   const [bodyRegex, setBodyRegex] = useState(saved.bodyRegex);
   const [showHeaders, setShowHeaders] = useState(saved.showHeaders);
@@ -332,6 +334,35 @@ function ResourcesBody({
                       Inspect
                     </button>
                   ) : null}
+                  {onRefetchResource && !item.url.includes(".map#") ? (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={refetchingUrl === item.url}
+                      onClick={() => {
+                        setRefetchingUrl(item.url);
+                        void Promise.resolve(onRefetchResource(item.url, 5 * 1024 * 1024))
+                          .then((summary) => {
+                            setRefetchStatus((prev) => ({
+                              ...prev,
+                              [item.url]: typeof summary === "string" ? summary : "Refetched & re-analysed",
+                            }));
+                          })
+                          .catch((err) => {
+                            setRefetchStatus((prev) => ({
+                              ...prev,
+                              [item.url]: err instanceof Error ? err.message : String(err),
+                            }));
+                          })
+                          .finally(() => setRefetchingUrl((cur) => (cur === item.url ? null : cur)));
+                      }}
+                    >
+                      {refetchingUrl === item.url ? "Re-analysing…" : "Refetch & Re-analyse"}
+                    </button>
+                  ) : null}
+                  {refetchStatus[item.url] ? (
+                    <span className="kind-badge">{refetchStatus[item.url]}</span>
+                  ) : null}
                   <EvidenceAnnotation sessionId={session.dbSessionId} evidenceId={`resource:${item.url}`} />
                   {onOpenCodeFlow && item.kind === "js" ? (
                     <button
@@ -435,7 +466,7 @@ function FindingsBody({
   result: ScanResult | null;
   crawl: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
-  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
 }) {
   const evidenceIndex = useMemo(() => crawl ? buildEvidenceIndex(crawl) : [], [crawl]);
   const saved = readSavedView(`findings:${session.sessionId}`, { severityFilter: "all" as const, categoryFilter: "all", locationFilter: "", indicatorConfidence: "all" as const, showSourceComments: false });

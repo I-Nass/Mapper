@@ -32,13 +32,33 @@ export interface ReportArtifacts {
   cookieAttributes?: Array<{ route: string; name: string; domain: string | null; path: string | null; sameSite: string | null; secure: boolean; httpOnly: boolean; partitioned: boolean; valueStored: false }>;
   clientHintObservation?: { userAgent: string; accept: string; clientHintsSent: Array<{ name: string; value: string }>; note: string };
   trackers?: Array<{ name: string; category: string; sourceUrl?: string; evidence?: string; line?: number }>;
+  sourceMaps?: Array<{ mapUrl: string; sourcesCount: number; componentsCount: number; routesCount: number }>;
+  indicators?: Array<{
+    severity: string;
+    confidence: string;
+    cwe: string;
+    title: string;
+    detail?: string;
+    sourceUrl?: string | null;
+    line?: number | null;
+    evidence?: string;
+    remediation?: string;
+  }>;
+  tls?: { protocol?: string | null; cipher?: string | null; issuer?: string | null; validTo?: string | null } | null;
+  headerGrade?: string | null;
+  domainSummary?: { domain: string; subdomains: string[]; recordCount: number; completedAt: string } | null;
+  sshSummary?: { host: string; port: number; username: string; exitCode: number; collectedAt: string; stdout: string } | null;
   technologies: Array<{ name: string; category?: string; confidence?: string; evidence?: readonly string[] }>;
   findings: Array<{
     category: string;
     severity: string;
     title: string;
+    detail?: string | null;
     evidence?: string | null;
     redacted?: boolean;
+    status?: string;
+    note?: string | null;
+    confidenceScore?: number;
     sourceUrl?: string | null;
     line?: number | null;
     column?: number | null;
@@ -54,6 +74,7 @@ export interface ReportInput {
   };
   session: {
     sessionId?: string;
+    scanKind?: "web" | "domain" | "ssh";
     type?: string;
     status?: string;
     startedAt: string;

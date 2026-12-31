@@ -8,9 +8,12 @@
 import type { ScopeRecord } from "../core/scope/index.ts";
 import type { CaptureCoverage } from "../core/discovery/crawler.ts";
 
+export type ScanKind = "web" | "domain" | "ssh";
+
 export interface SessionView {
   sessionId: string;
   targetUrl: string;
+  scanKind?: ScanKind;
   localScopeEnabled: boolean;
   localScopeReason: string | null;
   policyVersion: string;
@@ -26,15 +29,26 @@ export interface SessionView {
   roleKeywords?: string[];
   captureCoverage?: CaptureCoverage;
   authenticated?: boolean;
+  domainSummary?: { domain: string; subdomains: string[]; recordCount: number; completedAt: string } | null;
+  sshSummary?: { host: string; port: number; username: string; exitCode: number; collectedAt: string; stdout: string } | null;
 }
 
 export interface HistoryRow {
   sessionId: string;
+  scanKind: ScanKind;
   startedAt: string;
   targetUrl: string;
   localScope: "Yes" | "No";
   reason: string;
   policyVersion: string;
+}
+
+export function scanKindLabel(session: Pick<SessionView, "scanKind" | "roleProfileName"> | null): string {
+  if (!session) return "Web crawl";
+  if (session.scanKind === "domain") return "Domain recon";
+  if (session.scanKind === "ssh") return "SSH inventory";
+  if (session.roleProfileName) return `Role sub-scan (${session.roleProfileName})`;
+  return "Web crawl";
 }
 
 export function sessionFromRecord(
@@ -81,6 +95,7 @@ export function scopeChipDetail(session: SessionView | null): string {
 export function toHistoryRow(session: SessionView): HistoryRow {
   return {
     sessionId: session.sessionId,
+    scanKind: session.scanKind ?? "web",
     startedAt: session.startedAt,
     targetUrl: session.targetUrl,
     localScope: session.localScopeEnabled ? "Yes" : "No",

@@ -10,6 +10,7 @@ import { Help } from "./views/Help.tsx";
 import { runScan, type ScanAuth } from "./scanBrowser.ts";
 import { runCrawl, type CrawlChoice } from "./crawlBrowser.ts";
 import type { CrawlProgress, CrawlResult } from "../core/discovery/crawler.ts";
+import { reanalyseSingleResource } from "../core/discovery/reanalyseFile.ts";
 import { loadPersistedScan, persistScan } from "./data.ts";
 import { setBrowserScope } from "./guardedFetch.ts";
 import { Endpoints } from "./views/Endpoints.tsx";
@@ -287,7 +288,7 @@ export function App() {
     })();
   }
 
-  async function handleRefetchResource(url: string, maxResponseBytes: number): Promise<void> {
+  async function handleRefetchResource(url: string, maxResponseBytes: number): Promise<string> {
     if (!session) throw new Error("No active session is selected.");
     const last = lastStartRef.current;
     const auth = last?.next.sessionId === session.sessionId ? last.auth : undefined;
@@ -299,15 +300,55 @@ export function App() {
       cookies: auth?.cookies,
       maxResponseBytes,
     });
+    const oldBody = crawlResult?.bodies?.[url] ?? null;
+    const analysis = reanalyseSingleResource({
+      url,
+      targetUrl: session.targetUrl,
+      newBody: refreshed.body,
+      oldBody,
+      contentType: refreshed.contentType,
+    });
     setCrawlResult((current) => {
       if (!current) return current;
       const prior = current.resources.find((entry) => entry.url === url);
       const resources = prior
-        ? current.resources.map((entry) => entry.url === url ? { ...entry, contentType: refreshed.contentType, bytes: refreshed.bytes } : entry)
-        : [...current.resources, { url, kind: "other" as const, contentType: refreshed.contentType, bytes: refreshed.bytes, sha256: null }];
-      return { ...current, bodies: { ...(current.bodies ?? {}), [url]: refreshed.body }, resources };
+        ? current.resources.map((entry) =>
+            entry.url === url
+              ? { ...entry, contentType: refreshed.contentType, bytes: refreshed.bytes, sha256: analysis.newHash }
+              : entry,
+          )
+        : [
+            ...current.resources,
+            { url, kind: "other" as const, contentType: refreshed.contentType, bytes: refreshed.bytes, sha256: analysis.newHash },
+          ];
+      const keptFindings = current.findings.filter((f) => f.sourceUrl !== url && !(f.sourceUrl ?? "").startsWith(`${url}#`));
+      const keptEndpoints = (current.endpoints ?? []).filter((e) => e.sourceUrl !== url && !e.sourceUrl.startsWith(`${url}#`));
+      const keptIndicators = (current.indicators ?? []).filter((i) => i.sourceUrl !== url && !(i.sourceUrl ?? "").startsWith(`${url}#`));
+      const keptComponents = current.components.filter((c) => c.sourceResourceUrl !== url);
+      const keptMaps = (current.sourceMaps ?? []).filter((m) => m.mapUrl !== url);
+      return {
+        ...current,
+        bodies: { ...(current.bodies ?? {}), [url]: refreshed.body, ...analysis.unpackedBodies },
+        resources,
+        findings: [...analysis.findings, ...keptFindings],
+        endpoints: [...analysis.endpoints, ...keptEndpoints],
+        indicators: [...analysis.indicators, ...keptIndicators],
+        components: [...analysis.components, ...keptComponents],
+        sourceMaps: analysis.sourceMap ? [analysis.sourceMap, ...keptMaps] : current.sourceMaps,
+      };
     });
-    if (refreshed.status < 200 || refreshed.status >= 400) throw new Error(`Refetch returned HTTP ${refreshed.status}; the response body was captured for review.`);
+    if (refreshed.status < 200 || refreshed.status >= 400) {
+      throw new Error(`Refetch returned HTTP ${refreshed.status}; the response body was captured for review.`);
+    }
+    return analysis.summary;
+  }
+
+  function handleRecordAuxiliarySession(entry: SessionView) {
+    setSessions((current) => {
+      const updated = [...current, entry];
+      saveSessions(storage, updated);
+      return updated;
+    });
   }
 
   function handleOpen(entry: SessionView) {
@@ -316,6 +357,11 @@ export function App() {
     setScanResult(null);
     setCrawlResult(null);
     setSelectedRoute(null);
+    if (entry.scanKind === "domain" || entry.scanKind === "ssh") {
+      setScanning(false);
+      setTab("overview");
+      return;
+    }
     setScanning(true);
     setTab("structure");
 
@@ -381,7 +427,7 @@ export function App() {
             onRescanSeeds={handleCoverageRescan}
           />
         ) : null}
-        {tab === "new" ? <TargetForm onStart={handleStart} /> : null}
+        {tab === "new" ? <TargetForm onStart={handleStart} onRecordSession={handleRecordAuxiliarySession} /> : null}
         {tab === "structure" ? (
           <Structure
             session={session}
@@ -436,6 +482,7 @@ export function App() {
           <Reports
             sessions={sessions}
             current={session}
+            activeCrawl={crawlResult}
             initialBeforeId={compareIds.beforeId}
             initialAfterId={compareIds.afterId}
           />

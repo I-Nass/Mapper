@@ -18,7 +18,7 @@ interface TechnologyProps {
   result: ScanResult | null;
   crawl?: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
-  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
 }
 
 export function Technology({ session, result, crawl = null, onOpenCodeFlow, onRefetchResource }: TechnologyProps) {

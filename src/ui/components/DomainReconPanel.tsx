@@ -13,9 +13,10 @@ declare global {
 
 interface DomainReconPanelProps {
   onUseTarget: (url: string) => void;
+  onRecorded?: (result: DomainReconResult) => void;
 }
 
-export function DomainReconPanel({ onUseTarget }: DomainReconPanelProps) {
+export function DomainReconPanel({ onUseTarget, onRecorded }: DomainReconPanelProps) {
   const [domain, setDomain] = useState("");
   const [authorized, setAuthorized] = useState(false);
   const [running, setRunning] = useState(false);
@@ -30,6 +31,7 @@ export function DomainReconPanel({ onUseTarget }: DomainReconPanelProps) {
       const bridge = window.electronAPI?.domainRecon;
       const next = bridge ? await bridge({ domain }) : await runDomainRecon(domain);
       setResult(next);
+      onRecorded?.(next);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {

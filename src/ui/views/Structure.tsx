@@ -39,7 +39,7 @@ interface StructureProps {
   onSelect: (route: string) => void;
   codeFlowRequest?: { query: string; nonce: number } | null;
   onRoleSubscan?: (profile: RoleScanProfile, reuseAuthentication: boolean) => void;
-  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<void>;
+  onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
   sessions?: SessionView[];
 }
 

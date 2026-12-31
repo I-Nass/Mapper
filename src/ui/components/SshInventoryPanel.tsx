@@ -1,20 +1,30 @@
 import { useState } from "react";
 import { downloadFile } from "../download.ts";
 
-interface InventoryResult { host: string; port: number; username: string; collectedAt: string; exitCode: number; stdout: string; stderr: string; checks: string[]; limitations: string[] }
+export interface SshInventoryPanelResult {
+  host: string;
+  port: number;
+  username: string;
+  collectedAt: string;
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  checks: string[];
+  limitations: string[];
+}
 interface SshApi {
-  sshInventory?: (payload: unknown) => Promise<InventoryResult>;
+  sshInventory?: (payload: unknown) => Promise<SshInventoryPanelResult>;
   selectSshKey?: () => Promise<string | null>;
 }
 
-export function SshInventoryPanel() {
+export function SshInventoryPanel({ onRecorded }: { onRecorded?: (result: SshInventoryPanelResult) => void } = {}) {
   const [host, setHost] = useState("");
   const [port, setPort] = useState(22);
   const [username, setUsername] = useState("");
   const [keyPath, setKeyPath] = useState("");
   const [authorized, setAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<InventoryResult | null>(null);
+  const [result, setResult] = useState<SshInventoryPanelResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const api = (window as unknown as { electronAPI?: SshApi }).electronAPI;
 
@@ -22,7 +32,11 @@ export function SshInventoryPanel() {
     setError(null); setResult(null);
     if (!api?.sshInventory) { setError("SSH inventory is available in the desktop app with OpenSSH installed."); return; }
     setBusy(true);
-    try { setResult(await api.sshInventory({ host, port, username, privateKeyPath: keyPath || undefined, authorized })); }
+    try {
+      const next = await api.sshInventory({ host, port, username, privateKeyPath: keyPath || undefined, authorized });
+      setResult(next);
+      onRecorded?.(next);
+    }
     catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
     finally { setBusy(false); }
   }

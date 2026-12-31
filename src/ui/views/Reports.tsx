@@ -14,7 +14,13 @@ import { getDatabase } from "../db.ts";
 import { listScopeDecisions, type ScopeDecisionRow } from "../../core/db/scopeRepository.ts";
 import { loadSessionArtifacts, type SessionArtifacts } from "../../core/db/artifactRepository.ts";
 import { compareSessionSnapshots, type SnapshotDiff } from "../../core/db/history.ts";
-import { reportFileName, reportInputFromDatabase, reportInputFromSession } from "../reportAdapter.ts";
+import {
+  artifactsFromCrawl,
+  reportFileName,
+  reportInputFromDatabase,
+  reportInputFromSession,
+} from "../reportAdapter.ts";
+import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import { formatTime, type SessionView } from "../session.ts";
 import { readSavedView, writeSavedView } from "../savedViews.ts";
 import { listEvidenceAnnotations } from "../../core/db/evidenceAnnotations.ts";
@@ -22,11 +28,18 @@ import { listEvidenceAnnotations } from "../../core/db/evidenceAnnotations.ts";
 interface ReportsProps {
   sessions: readonly SessionView[];
   current: SessionView | null;
+  activeCrawl?: CrawlResult | null;
   initialBeforeId?: string | null;
   initialAfterId?: string | null;
 }
 
-export function Reports({ sessions, current, initialBeforeId = null, initialAfterId = null }: ReportsProps) {
+export function Reports({
+  sessions,
+  current,
+  activeCrawl = null,
+  initialBeforeId = null,
+  initialAfterId = null,
+}: ReportsProps) {
   const newestFirst = useMemo(
     () => [...sessions].sort((left, right) => right.startedAt.localeCompare(left.startedAt)),
     [sessions],
@@ -86,12 +99,35 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
     };
   }, [selected?.dbSessionId]);
 
-  const input =
-    selected === null
-      ? null
-      : stored === null
+  const input = useMemo(() => {
+    if (selected === null) return null;
+    const base =
+      stored === null
         ? reportInputFromSession(selected)
         : reportInputFromDatabase(selected, stored);
+    if (activeCrawl !== null && selected.sessionId === current?.sessionId) {
+      const live = artifactsFromCrawl(activeCrawl);
+      if (base.artifacts === undefined) {
+        return { ...base, artifacts: live };
+      }
+      return {
+        ...base,
+        artifacts: {
+          ...live,
+          ...base.artifacts,
+          routes: base.artifacts.routes.length > 0 ? base.artifacts.routes : live.routes,
+          resources: base.artifacts.resources.length > 0 ? base.artifacts.resources : live.resources,
+          findings: base.artifacts.findings.length > 0 ? base.artifacts.findings : live.findings,
+          technologies: base.artifacts.technologies.length > 0 ? base.artifacts.technologies : live.technologies,
+          indicators: live.indicators,
+          sourceMaps: live.sourceMaps,
+          tls: live.tls,
+          headerGrade: live.headerGrade,
+        },
+      };
+    }
+    return base;
+  }, [selected, stored, activeCrawl, current?.sessionId]);
   const html = input === null ? "" : renderHtmlReport(input);
 
   useEffect(() => writeSavedView("report:settings", { sessionId: selectedId, engagementTitle, organization, logoUrl, redactionProfile, assessor, executiveSummary, includeScope, includeDecisions, includeArtifacts, includeFindings }), [selectedId, engagementTitle, organization, logoUrl, redactionProfile, assessor, executiveSummary, includeScope, includeDecisions, includeArtifacts, includeFindings]);
@@ -181,7 +217,18 @@ export function Reports({ sessions, current, initialBeforeId = null, initialAfte
     } else if (format === "sarif") {
       downloadFile(name, [renderSarifReport(input)], "application/sarif+json;charset=utf-8");
     } else {
-      const bytes = renderPdfReport(input);
+      const bytes = renderPdfReport(input, new Date(), {
+        engagementTitle,
+        organization,
+        logoUrl,
+        redactionProfile,
+        assessor,
+        executiveSummary,
+        includeScope,
+        includeDecisions,
+        includeArtifacts,
+        includeFindings,
+      });
       downloadFile(name, [new Uint8Array(bytes)], "application/pdf");
     }
   }

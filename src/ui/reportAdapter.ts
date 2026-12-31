@@ -8,6 +8,9 @@
 
 import type { ReportArtifacts, ReportInput } from "../core/report/index.ts";
 import type { ScopeDecisionRow, SessionArtifacts } from "../core/db/index.ts";
+import type { CrawlResult } from "../core/discovery/crawler.ts";
+import { gradeSecurityHeaders } from "../core/exposure/posture.ts";
+import { detectTechnologies } from "../core/technology/detect.ts";
 import type { SessionView } from "./session.ts";
 
 export function reportInputFromSession(session: SessionView): ReportInput {
@@ -15,6 +18,7 @@ export function reportInputFromSession(session: SessionView): ReportInput {
     target: { url: session.targetUrl },
     session: {
       sessionId: session.sessionId,
+      scanKind: session.scanKind ?? "web",
       status: "recorded",
       startedAt: session.startedAt,
       roleProfileName: session.roleProfileName ?? null,
@@ -28,6 +32,19 @@ export function reportInputFromSession(session: SessionView): ReportInput {
     },
     decisions: [],
     ...(session.captureCoverage ? { coverage: session.captureCoverage } : {}),
+    ...(session.domainSummary || session.sshSummary
+      ? {
+          artifacts: {
+            routes: [],
+            resources: [],
+            technologies: [],
+            findings: [],
+            reconstructions: [],
+            domainSummary: session.domainSummary ?? null,
+            sshSummary: session.sshSummary ?? null,
+          },
+        }
+      : {}),
   };
 }
 
@@ -71,8 +88,95 @@ export function artifactsFromStored(stored: SessionArtifacts, annotations: reado
       category: finding.category,
       severity: finding.severity,
       title: finding.title,
+      detail: finding.detail,
       evidence: finding.evidence,
       redacted: finding.redacted,
+      status: finding.status,
+      note: finding.note ?? null,
+      sourceUrl: finding.source_url ?? null,
+      line: finding.line ?? null,
+      column: finding.column_num ?? null,
+    })),
+    reconstructions: [],
+  };
+}
+
+/** Build live report artifacts from an in-memory CrawlResult (fallback or enrichment). */
+export function artifactsFromCrawl(crawl: CrawlResult): ReportArtifacts {
+  const techs = detectTechnologies({
+    headers: crawl.responseHeaders,
+    resources: crawl.resources.map((r) => ({ url: r.url })),
+  });
+  const headerGrade = crawl.responseHeaders ? gradeSecurityHeaders(crawl.responseHeaders).grade : null;
+  return {
+    routes: crawl.routes.map((r) => ({
+      path: r.path,
+      observed: r.observed,
+      confidence: r.confidence,
+      source: r.source,
+    })),
+    resources: crawl.resources.map((r) => ({
+      url: r.url,
+      kind: r.kind,
+      bytes: r.bytes,
+      sha256: r.sha256,
+    })),
+    endpoints: (crawl.endpoints ?? []).map((e) => ({
+      url: e.url,
+      method: e.method,
+      kind: e.kind,
+      sourceUrl: e.sourceUrl,
+      evidence: e.evidence,
+      parameters: e.parameters,
+      requestBody: e.requestBody,
+      formBehavior: e.formBehavior
+        ? { fields: e.formBehavior.fields.map(({ name, type }) => ({ name, type })), confidence: "observed" as const }
+        : undefined,
+    })),
+    serviceWorkers: crawl.serviceWorkers,
+    cookieAttributes: crawl.cookieAttributes,
+    clientHintObservation: crawl.clientHintObservation,
+    trackers: crawl.trackers,
+    sourceMaps: (crawl.sourceMaps ?? []).map((sm) => ({
+      mapUrl: sm.mapUrl,
+      sourcesCount: sm.sources.length,
+      componentsCount: sm.components.length,
+      routesCount: sm.routes.length,
+    })),
+    indicators: (crawl.indicators ?? []).map((ind) => ({
+      severity: ind.severity,
+      confidence: ind.confidence,
+      cwe: ind.cwe,
+      title: ind.title,
+      detail: ind.detail,
+      sourceUrl: ind.sourceUrl,
+      line: ind.line,
+      evidence: ind.evidence,
+      remediation: ind.remediation,
+    })),
+    tls: crawl.tls
+      ? {
+          protocol: crawl.tls.protocol,
+          cipher: crawl.tls.cipher,
+          issuer: crawl.tls.issuer,
+          validTo: crawl.tls.validTo,
+        }
+      : null,
+    headerGrade,
+    technologies: techs.map((t) => ({ name: t.name, category: t.category, evidence: t.evidence })),
+    findings: crawl.findings.map((f) => ({
+      category: f.category,
+      severity: f.severity,
+      title: f.title,
+      detail: f.detail,
+      evidence: f.evidence,
+      redacted: f.redacted,
+      status: f.status,
+      note: f.note ?? null,
+      confidenceScore: f.confidenceScore,
+      sourceUrl: f.sourceUrl ?? null,
+      line: f.line ?? null,
+      column: f.column ?? null,
     })),
     reconstructions: [],
   };

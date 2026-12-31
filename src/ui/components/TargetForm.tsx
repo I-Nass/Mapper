@@ -20,10 +20,11 @@ import { getClientProfile, listClientProfiles, type ClientProfileId } from "../.
 
 interface TargetFormProps {
   onStart: (session: SessionView, auth?: ScanAuth, crawl?: CrawlChoice) => void;
+  onRecordSession?: (session: SessionView) => void;
 }
 
 /** New Reconnaissance form (Section 25.5). */
-export function TargetForm({ onStart }: TargetFormProps) {
+export function TargetForm({ onStart, onRecordSession }: TargetFormProps) {
   const preferences = useMemo(() => loadPreferences(), []);
   const [url, setUrl] = useState("");
   const [localScope, setLocalScope] = useState(false);
@@ -232,8 +233,54 @@ export function TargetForm({ onStart }: TargetFormProps) {
         Mapper reads the target and stops when the address class is not allowed.
       </p>
 
-      <DomainReconPanel onUseTarget={(nextUrl) => { setUrl(nextUrl); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
-      <SshInventoryPanel />
+      <DomainReconPanel
+        onUseTarget={(nextUrl) => {
+          setUrl(nextUrl);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+        onRecorded={(recon) => {
+          onRecordSession?.({
+            sessionId: `domain-${Date.now().toString(36)}`,
+            targetUrl: `domain://${recon.domain}`,
+            scanKind: "domain",
+            localScopeEnabled: false,
+            localScopeReason: null,
+            policyVersion: "1.0",
+            addressClass: "public-domain",
+            startedAt: recon.completedAt,
+            scanLabel: `Domain recon (${recon.subdomains.length} subdomains, ${recon.records.length} records)`,
+            domainSummary: {
+              domain: recon.domain,
+              subdomains: recon.subdomains,
+              recordCount: recon.records.length,
+              completedAt: recon.completedAt,
+            },
+          });
+        }}
+      />
+      <SshInventoryPanel
+        onRecorded={(inv) => {
+          onRecordSession?.({
+            sessionId: `ssh-${Date.now().toString(36)}`,
+            targetUrl: `ssh://${inv.username}@${inv.host}:${inv.port}`,
+            scanKind: "ssh",
+            localScopeEnabled: true,
+            localScopeReason: "Authorized read-only SSH server inventory",
+            policyVersion: "1.0",
+            addressClass: "ssh-host",
+            startedAt: inv.collectedAt,
+            scanLabel: `SSH inventory (exit ${inv.exitCode})`,
+            sshSummary: {
+              host: inv.host,
+              port: inv.port,
+              username: inv.username,
+              exitCode: inv.exitCode,
+              collectedAt: inv.collectedAt,
+              stdout: inv.stdout,
+            },
+          });
+        }}
+      />
 
       <form onSubmit={handleSubmit} noValidate>
         <div className="endpoint-controls" style={{ marginTop: 0 }}>
