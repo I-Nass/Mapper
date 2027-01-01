@@ -26,6 +26,7 @@ export interface SingleFileReanalysis {
   sourceMap: UnpackedSourceMap | null;
   unpackedBodies: Record<string, string>;
   summary: string;
+  diffPreview: string | null;
 }
 
 /** Browser-safe FNV-1a / deterministic hex fingerprint when Node crypto is unavailable. */
@@ -127,6 +128,24 @@ export function reanalyseSingleResource(input: {
     parts.push(`${sourceMap.sources.length} source-map file(s)`);
   }
 
+  let diffPreview: string | null = null;
+  if (typeof input.oldBody === "string") {
+    if (!changed) {
+      diffPreview = `No byte changes detected (fingerprint ${newHash}, ${newBytes} B).`;
+    } else {
+      const oldLines = new Set(input.oldBody.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+      const newLines = input.newBody.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const newSet = new Set(newLines);
+      const added = newLines.filter((l) => !oldLines.has(l)).slice(0, 15).map((l) => `+ ${l.slice(0, 160)}`);
+      const removed = [...oldLines].filter((l) => !newSet.has(l)).slice(0, 15).map((l) => `- ${l.slice(0, 160)}`);
+      diffPreview = [
+        `Old: ${oldBytes ?? 0} B [${oldHash}] -> New: ${newBytes} B [${newHash}]`,
+        ...removed,
+        ...added,
+      ].join("\n");
+    }
+  }
+
   return {
     url: input.url,
     changed,
@@ -141,5 +160,6 @@ export function reanalyseSingleResource(input: {
     sourceMap,
     unpackedBodies,
     summary: parts.join(" · "),
+    diffPreview,
   };
 }

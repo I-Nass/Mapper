@@ -1,6 +1,6 @@
 {
   "name": "mapper",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "author": "I-Nass <maintainers@mapper.local>",
   "description": "Mapper - web reconnaissance and application reconstruction platform. Phase 10: distribution and hardening.",

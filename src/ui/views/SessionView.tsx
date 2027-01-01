@@ -152,7 +152,8 @@ function ResourcesBody({
   const [sizeFilter, setSizeFilter] = useState<"all" | "small" | "medium" | "large">(saved.sizeFilter);
   const [duplicatesOnly, setDuplicatesOnly] = useState(saved.duplicatesOnly);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [refetchStatus, setRefetchStatus] = useState<Record<string, string>>({});
+  const [refetchStatus, setRefetchStatus] = useState<Record<string, { summary: string; diffPreview: string | null }>>({});
+  const [activeDiffUrl, setActiveDiffUrl] = useState<string | null>(null);
   const [refetchingUrl, setRefetchingUrl] = useState<string | null>(null);
   const [bodySearch, setBodySearch] = useState(saved.bodySearch);
   const [bodyRegex, setBodyRegex] = useState(saved.bodyRegex);
@@ -239,6 +240,18 @@ function ResourcesBody({
             Duplicate SHA-256 only
           </label>
         </div>
+
+        {activeDiffUrl !== null && refetchStatus[activeDiffUrl]?.diffPreview ? (
+          <div className="resource-preview-drawer" role="region" aria-label="Single-file refetch diff">
+            <div className="visual-pane-header">
+              <strong className="cell-url">Single-File Refetch Diff: {activeDiffUrl}</strong>
+              <button type="button" className="button button-secondary" onClick={() => setActiveDiffUrl(null)}>
+                Close
+              </button>
+            </div>
+            <pre className="code-preview">{refetchStatus[activeDiffUrl].diffPreview}</pre>
+          </div>
+        ) : null}
 
         {previewUrl !== null ? (
           <SourceContextDrawer
@@ -350,16 +363,17 @@ function ResourcesBody({
                       onClick={() => {
                         setRefetchingUrl(item.url);
                         void Promise.resolve(onRefetchResource(item.url, 5 * 1024 * 1024))
-                          .then((summary) => {
-                            setRefetchStatus((prev) => ({
-                              ...prev,
-                              [item.url]: typeof summary === "string" ? summary : "Refetched & re-analysed",
-                            }));
+                          .then((res) => {
+                            const parsed =
+                              res && typeof res === "object" && "summary" in res
+                                ? (res as { summary: string; diffPreview: string | null })
+                                : { summary: typeof res === "string" ? res : "Refetched & re-analysed", diffPreview: null };
+                            setRefetchStatus((prev) => ({ ...prev, [item.url]: parsed }));
                           })
                           .catch((err) => {
                             setRefetchStatus((prev) => ({
                               ...prev,
-                              [item.url]: err instanceof Error ? err.message : String(err),
+                              [item.url]: { summary: err instanceof Error ? err.message : String(err), diffPreview: null },
                             }));
                           })
                           .finally(() => setRefetchingUrl((cur) => (cur === item.url ? null : cur)));
@@ -369,7 +383,18 @@ function ResourcesBody({
                     </button>
                   ) : null}
                   {refetchStatus[item.url] ? (
-                    <span className="kind-badge">{refetchStatus[item.url]}</span>
+                    <>
+                      <span className="kind-badge">{refetchStatus[item.url].summary}</span>
+                      {refetchStatus[item.url].diffPreview ? (
+                        <button
+                          type="button"
+                          className="button button-compact button-secondary"
+                          onClick={() => setActiveDiffUrl(item.url)}
+                        >
+                          View diff
+                        </button>
+                      ) : null}
+                    </>
                   ) : null}
                   <EvidenceAnnotation sessionId={session.dbSessionId} evidenceId={`resource:${item.url}`} />
                   {onOpenCodeFlow && item.kind === "js" ? (

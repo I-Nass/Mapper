@@ -7,6 +7,8 @@ import { readSavedView, writeSavedView } from "./savedViews.ts";
 import { AiSideChat } from "./components/AiSideChat.tsx";
 import { CommandPalette } from "./components/CommandPalette.tsx";
 import { EncodingDecoder } from "./components/EncodingDecoder.tsx";
+import { GlobalSearchModal } from "./components/GlobalSearchModal.tsx";
+import { applyTheme, loadPreferences, savePreferences } from "./preferences.ts";
 import { FirstRunNote } from "./components/FirstRunNote.tsx";
 import { StatusBar } from "./components/StatusBar.tsx";
 import { TargetForm } from "./components/TargetForm.tsx";
@@ -62,7 +64,20 @@ export function App() {
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const [workbenchValue, setWorkbenchValue] = useState("");
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">(() => loadPreferences().theme ?? "light");
   const [aiContext, setAiContext] = useState<AiContextItem[]>([]);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  function handleToggleTheme() {
+    const next: "light" | "dark" = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    const prefs = loadPreferences();
+    savePreferences({ ...prefs, theme: next });
+  }
   const [codeFlowRequest, setCodeFlowRequest] = useState<{ query: string; nonce: number } | null>(null);
   const crawlAbortRef = useRef<AbortController | null>(null);
   const lastStartRef = useRef<{ next: SessionView; auth?: ScanAuth; crawl?: CrawlChoice } | null>(null);
@@ -136,6 +151,9 @@ export function App() {
       } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "d") {
         event.preventDefault();
         setWorkbenchOpen((open) => !open);
+      } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setGlobalSearchOpen((open) => !open);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -364,7 +382,10 @@ export function App() {
     })();
   }
 
-  async function handleRefetchResource(url: string, maxResponseBytes: number): Promise<string> {
+  async function handleRefetchResource(
+    url: string,
+    maxResponseBytes: number,
+  ): Promise<{ summary: string; diffPreview: string | null }> {
     if (!session) throw new Error("No active session is selected.");
     const last = lastStartRef.current;
     const auth = last?.next.sessionId === session.sessionId ? last.auth : undefined;
@@ -416,7 +437,7 @@ export function App() {
     if (refreshed.status < 200 || refreshed.status >= 400) {
       throw new Error(`Refetch returned HTTP ${refreshed.status}; the response body was captured for review.`);
     }
-    return analysis.summary;
+    return { summary: analysis.summary, diffPreview: analysis.diffPreview };
   }
 
   function handleRecordAuxiliarySession(entry: SessionView) {
@@ -475,9 +496,12 @@ export function App() {
         onTab={setTab}
         session={session}
         onOpenPalette={() => setPaletteOpen(true)}
+        onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
         onOpenWorkbench={() => handleOpenWorkbench("")}
         onToggleAiChat={() => setAiChatOpen((v) => !v)}
         aiChatOpen={aiChatOpen}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
       />
       <CommandPalette
         open={paletteOpen}
@@ -601,6 +625,16 @@ export function App() {
           onClose={() => setWorkbenchOpen(false)}
         />
       ) : null}
+      <GlobalSearchModal
+        open={globalSearchOpen}
+        onClose={() => setGlobalSearchOpen(false)}
+        session={session}
+        crawl={crawlResult}
+        onTab={setTab}
+        onSelectRoute={handleSelectRoute}
+        onSendToAi={handleSendToAi}
+        onDecodeValue={handleOpenWorkbench}
+      />
       {settingsOpen ? <SettingsDialog onClose={() => setSettingsOpen(false)} /> : null}
     </div>
   );

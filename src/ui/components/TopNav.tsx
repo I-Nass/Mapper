@@ -35,9 +35,12 @@ interface TopNavProps {
   onTab: (tab: TabId) => void;
   session: SessionView | null;
   onOpenPalette?: () => void;
+  onOpenGlobalSearch?: () => void;
   onOpenWorkbench?: () => void;
   onToggleAiChat?: () => void;
   aiChatOpen?: boolean;
+  theme?: "light" | "dark";
+  onToggleTheme?: () => void;
 }
 
 export function TopNav({
@@ -45,9 +48,12 @@ export function TopNav({
   onTab,
   session,
   onOpenPalette,
+  onOpenGlobalSearch,
   onOpenWorkbench,
   onToggleAiChat,
   aiChatOpen = false,
+  theme = "light",
+  onToggleTheme,
 }: TopNavProps) {
   return (
     <header className="top-nav">
@@ -95,6 +101,16 @@ export function TopNav({
             Jump… <kbd>Ctrl+K</kbd>
           </button>
         ) : null}
+        {onOpenGlobalSearch ? (
+          <button
+            type="button"
+            className="nav-search-btn"
+            onClick={onOpenGlobalSearch}
+            title="Global Evidence Search (Ctrl+Shift+F)"
+          >
+            Search
+          </button>
+        ) : null}
         {onOpenWorkbench ? (
           <button
             type="button"
@@ -114,6 +130,16 @@ export function TopNav({
             title="Toggle optional BYOK AI Side-Chat (Ctrl+Shift+A)"
           >
             {aiChatOpen ? "Hide AI" : "AI Chat"}
+          </button>
+        ) : null}
+        {onToggleTheme ? (
+          <button
+            type="button"
+            className="nav-search-btn"
+            onClick={onToggleTheme}
+            title="Switch light / dark theme"
+          >
+            {theme === "dark" ? "Light" : "Dark"}
           </button>
         ) : null}
         <ScopeChip session={session} />

@@ -2018,6 +2018,92 @@ th {
   gap: 0.45rem;
 }
 
+/* Dark / High-Contrast Theme */
+:root[data-theme="dark"] {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --ink: #f1f5f9;
+  --ink-soft: #94a3b8;
+  --line: #334155;
+  --blue: #60a5fa;
+  --blue-dark: #93c5fd;
+  --blue-soft: #1e3a5f;
+}
+
+:root[data-theme="dark"] body,
+:root[data-theme="dark"] .app {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] .panel,
+:root[data-theme="dark"] .top-nav,
+:root[data-theme="dark"] .overview-card,
+:root[data-theme="dark"] .overview-metric-box,
+:root[data-theme="dark"] .codeflow-card,
+:root[data-theme="dark"] .page-component-card,
+:root[data-theme="dark"] .ai-drawer,
+:root[data-theme="dark"] .cmd-palette,
+:root[data-theme="dark"] .workbench-modal,
+:root[data-theme="dark"] .dialog,
+:root[data-theme="dark"] .ai-msg-assistant,
+:root[data-theme="dark"] .ai-context-chip,
+:root[data-theme="dark"] .nav-search-btn {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+:root[data-theme="dark"] .ai-context-basket,
+:root[data-theme="dark"] .ai-subnav,
+:root[data-theme="dark"] .ai-drawer-controls,
+:root[data-theme="dark"] .ai-composer {
+  background: #0f172a;
+}
+
+:root[data-theme="dark"] .ai-subtab-active {
+  background: var(--surface);
+  color: var(--blue);
+}
+
+:root[data-theme="dark"] .ai-msg-user {
+  background: #1e3a5f;
+  border-color: #2563eb;
+}
+
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  background: #0f172a;
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+:root[data-theme="dark"] .code-preview {
+  background: #020617;
+  color: #e2e8f0;
+  border-color: var(--line);
+}
+
+:root[data-theme="dark"] .ctx-line-hit {
+  background: #fef08a;
+  color: #111827;
+}
+
+:root[data-theme="dark"] .ctx-line-search {
+  background: #1e3a8a;
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .kind-badge {
+  background: #334155;
+  color: #e2e8f0;
+}
+
+:root[data-theme="dark"] .cmd-item-active {
+  background: #1e3a5f;
+}
+
 .visual-evidence-panel {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

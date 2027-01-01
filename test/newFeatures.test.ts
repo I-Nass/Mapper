@@ -1126,3 +1126,34 @@ test("migration 0013 supports custom AI modes, beginner mentor preset, and encry
     await opened.db.close();
   }
 });
+
+import { searchGlobalEvidence } from "../src/core/evidence/globalSearch.ts";
+
+test("searchGlobalEvidence searches across sources, findings, endpoints, routes, domain, and SSH", () => {
+  const hits = searchGlobalEvidence({
+    query: "admin",
+    crawl: {
+      pages: [],
+      routes: [{ path: "/admin/panel", depth: 1, parentPath: "/", observed: true, source: "html-link", confidence: "observed" }],
+      resources: [],
+      components: [],
+      relationships: [],
+      findings: [
+        { category: "config-disclosure", severity: "low", title: "Admin flag", detail: "Exposed", evidence: "isAdmin=true", redacted: false, reveal: null },
+      ],
+      endpoints: [{ kind: "api", method: "GET", url: "/api/admin/users", sourceUrl: "https://example.com/app.js", evidence: "fetch" }],
+      bodies: { "https://example.com/app.js": "const isAdmin = checkAdmin();" },
+      checks: [],
+      blocked: [],
+      errors: [],
+    },
+    domainSummary: { domain: "example.com", subdomains: ["admin.example.com"], recordCount: 1 },
+    sshSummary: { host: "10.0.0.5", port: 22, username: "ops", stdout: "admin-api.service running" },
+  });
+  const kinds = new Set(hits.map((h) => h.kind));
+  assert.ok(kinds.has("finding"));
+  assert.ok(kinds.has("endpoint"));
+  assert.ok(kinds.has("route"));
+  assert.ok(kinds.has("source"));
+  assert.ok(kinds.has("domain-ssh"));
+});

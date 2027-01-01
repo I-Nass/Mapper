@@ -1,5 +1,13 @@
 # Mapper release notes
 
+## 0.6.1
+
+- Overhauled the hidden-by-default BYOK AI Side-Chat with Docked/Wide/Full-Screen layouts, in-drawer Chat/Modes/Configure tabs, 6 built-in defensive & educational modes (including Web Security Mentor for beginners), PGlite-persisted custom modes, AES-256-GCM encrypted local DB API key storage (migration `0013_ai_vault_and_modes.sql`), Custom OpenAI-compatible endpoints, Ollama model auto-discovery, and per-reply Copy / Insert in Report (PDF & Markdown) / Save as Finding Note actions.
+- Wired Send-to-AI buttons across Overview, Structure/Code Flow, Visual Offline Sandbox, Resources, Endpoints, Technology, Findings, Domain Recon, and SSH Inventory.
+- Added temporary multi-page Full-Site Offline Sandbox Cloner (`siteClone.ts`, `cloneSiteCli.ts`, and Electron's read-only `mapper-clone://` protocol) in `os.tmpdir()` with automatic offload on session switch/close/quit, auto-navigation to the selected route, route switcher, and Browse vs. Inspect mode with computed styles.
+- Expanded the offline Analyst Decoder & Security Workbench to 22 decode formats, 8 encode formats, CyberChef-style Auto-Peel recursive unwrapping, enhanced JWT inspection, CSP Evaluator, and live SHA-256 / Shannon entropy—accessible globally via TopNav / `Ctrl+Shift+D` and Findings Decode buttons.
+- Added Global Evidence Search (`Ctrl+Shift+F`), Dark/Light theme toggle, Single-File Refetch Diff Drawer in Resources, and two-snapshot Domain Recon & SSH Inventory diffs in Reports.
+
 ## 0.6.0
 
 - Expanded PDF report export with word-wrapping, template options, full finding details/status/notes, Vulnerability & Susceptibility Indicators, TLS & security header grade, unpacked source maps, trackers, and Domain/SSH summaries.

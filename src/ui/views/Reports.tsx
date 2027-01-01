@@ -14,6 +14,7 @@ import { getDatabase } from "../db.ts";
 import { listScopeDecisions, type ScopeDecisionRow } from "../../core/db/scopeRepository.ts";
 import { loadSessionArtifacts, type SessionArtifacts } from "../../core/db/artifactRepository.ts";
 import { compareSessionSnapshots, type SnapshotDiff } from "../../core/db/history.ts";
+import { diffSshInventories } from "../../core/server/sshParser.ts";
 import {
   artifactsFromCrawl,
   reportFileName,
@@ -493,6 +494,36 @@ export function Reports({
 
       <section className="report-compare" aria-labelledby="changes-title">
         <h2 id="changes-title">Structural changes</h2>
+        {before?.sshSummary && after?.sshSummary ? (() => {
+          const sshDiff = diffSshInventories(before.sshSummary.stdout, after.sshSummary.stdout);
+          return (
+            <div className="overview-metric-box" style={{ marginBottom: "0.85rem" }}>
+              <strong>SSH Host Inventory Diff</strong>
+              <p className="panel-note">
+                Listeners: +{sshDiff.addedListeners.length} / -{sshDiff.removedListeners.length} · Services: +{sshDiff.addedServices.length} / -{sshDiff.removedServices.length} · Containers: +{sshDiff.addedContainers.length} / -{sshDiff.removedContainers.length}
+              </p>
+              {sshDiff.addedListeners.length > 0 ? <p className="panel-note">Added listeners: <code>{sshDiff.addedListeners.join(", ")}</code></p> : null}
+              {sshDiff.removedListeners.length > 0 ? <p className="panel-note">Removed listeners: <code>{sshDiff.removedListeners.join(", ")}</code></p> : null}
+              {sshDiff.addedServices.length > 0 ? <p className="panel-note">Added services: <code>{sshDiff.addedServices.join(", ")}</code></p> : null}
+            </div>
+          );
+        })() : null}
+        {before?.domainSummary && after?.domainSummary ? (() => {
+          const beforeSet = new Set(before.domainSummary.subdomains);
+          const afterSet = new Set(after.domainSummary.subdomains);
+          const addedSubs = after.domainSummary.subdomains.filter((s) => !beforeSet.has(s));
+          const removedSubs = before.domainSummary.subdomains.filter((s) => !afterSet.has(s));
+          return (
+            <div className="overview-metric-box" style={{ marginBottom: "0.85rem" }}>
+              <strong>Domain Recon Subdomain Diff</strong>
+              <p className="panel-note">
+                Subdomains: +{addedSubs.length} added / -{removedSubs.length} removed
+              </p>
+              {addedSubs.length > 0 ? <p className="panel-note">Added: <code>{addedSubs.slice(0, 20).join(", ")}</code></p> : null}
+              {removedSubs.length > 0 ? <p className="panel-note">Removed: <code>{removedSubs.slice(0, 20).join(", ")}</code></p> : null}
+            </div>
+          );
+        })() : null}
         <p className="panel-note">
           Added/removed evidence, changed resource hashes, and inferred endpoint-schema differences between the two selected sessions.
         </p>
