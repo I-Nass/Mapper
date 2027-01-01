@@ -70,13 +70,36 @@ export function Visual({ session, crawl = null, route, onSendToAi }: VisualProps
   const [showVisualDiff, setShowVisualDiff] = useState(false);
   const [offlineCloneOpen, setOfflineCloneOpen] = useState(false);
   const [offlineFullScreen, setOfflineFullScreen] = useState(false);
+  const [siteClone, setSiteClone] = useState<{
+    cloneId: string;
+    clonedRoutes: string[];
+    assetCount: number;
+    totalBytes: number;
+    usedPlaywright: boolean;
+  } | null>(null);
+  const [cloningSite, setCloningSite] = useState(false);
+  const [cloneError, setCloneError] = useState<string | null>(null);
+  const [cloneActiveRoute, setCloneActiveRoute] = useState<string>("/");
+  const [cloneMode, setCloneMode] = useState<"browse" | "inspect">("browse");
+  const [cloneBanner, setCloneBanner] = useState<string | null>(null);
   const [inspectedElement, setInspectedElement] = useState<{
     tag: string;
     id: string;
     className: string;
     text: string;
     html: string;
+    styles?: string;
   } | null>(null);
+
+  // Offload temporary site clone automatically when session changes or Visual unmounts.
+  useEffect(() => {
+    return () => {
+      if (siteClone) {
+        const api = (window as unknown as { electronAPI?: { cleanupSiteClone?: (id: string) => Promise<boolean> } }).electronAPI;
+        void api?.cleanupSiteClone?.(siteClone.cloneId);
+      }
+    };
+  }, [siteClone, session?.sessionId]);
 
   useEffect(() => {
     if (!offlineCloneOpen) return;
@@ -88,20 +111,92 @@ export function Visual({ session, crawl = null, route, onSendToAi }: VisualProps
         className?: string;
         text?: string;
         html?: string;
+        styles?: string;
+        path?: string;
+        href?: string;
       } | null;
-      if (data && data.type === "mapper:offline-inspect" && typeof data.tag === "string") {
+      if (!data) return;
+      if (data.type === "mapper:offline-inspect" && typeof data.tag === "string") {
         setInspectedElement({
           tag: data.tag,
           id: data.id ?? "",
           className: data.className ?? "",
           text: data.text ?? "",
           html: data.html ?? "",
+          styles: data.styles ?? "",
         });
+      } else if (data.type === "mapper:clone-navigated" && data.path) {
+        setCloneActiveRoute(data.path);
+        setCloneBanner(null);
+      } else if (data.type === "mapper:clone-missing-route" && data.path) {
+        setCloneBanner(`Route "${data.path}" was not included in this temporary clone.`);
+      } else if (data.type === "mapper:clone-external-link" && data.href) {
+        setCloneBanner(`Blocked external link inside offline sandbox: ${data.href}`);
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [offlineCloneOpen]);
+
+  async function handleStartFullSiteClone(): Promise<void> {
+    if (!session) return;
+    const api = (
+      window as unknown as {
+        electronAPI?: {
+          cloneSite?: (payload: unknown) => Promise<{
+            cloneId: string;
+            clonedRoutes: string[];
+            assetCount: number;
+            totalBytes: number;
+            usedPlaywright: boolean;
+            targetRoute: string;
+          }>;
+          cleanupSiteClone?: (id: string) => Promise<boolean>;
+        };
+      }
+    ).electronAPI;
+    if (!api?.cloneSite) {
+      setCloneError("Full-site temporary cloning runs in the Electron desktop app; showing single-page offline clone below.");
+      return;
+    }
+    setCloningSite(true);
+    setCloneError(null);
+    setCloneBanner(null);
+    try {
+      if (siteClone) await api.cleanupSiteClone?.(siteClone.cloneId);
+      const manifest = await api.cloneSite({
+        startUrl: session.targetUrl,
+        targetRoute: route ?? "/",
+        routes: (crawl?.routes ?? []).map((r) => r.path),
+        localScope: session.localScopeEnabled,
+        localScopeReason: session.localScopeReason,
+        maxPages: 12,
+      });
+      setSiteClone({
+        cloneId: manifest.cloneId,
+        clonedRoutes: manifest.clonedRoutes,
+        assetCount: manifest.assetCount,
+        totalBytes: manifest.totalBytes,
+        usedPlaywright: manifest.usedPlaywright,
+      });
+      setCloneActiveRoute(manifest.targetRoute || route || "/");
+      setCloneMode("browse");
+      setPreviewNetworkLock(true);
+    } catch (err) {
+      setCloneError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCloningSite(false);
+    }
+  }
+
+  async function handleClearSiteClone(): Promise<void> {
+    if (!siteClone) return;
+    const api = (window as unknown as { electronAPI?: { cleanupSiteClone?: (id: string) => Promise<boolean> } }).electronAPI;
+    await api?.cleanupSiteClone?.(siteClone.cloneId);
+    setSiteClone(null);
+    setCloneBanner(null);
+    setPreviewNetworkLock(false);
+  }
 
   useEffect(() => {
     if (session) writeSavedView(`visual:${session.sessionId}`, { device, customSize, viewportWidth, viewportHeight, mode });
@@ -540,8 +635,53 @@ export function Visual({ session, crawl = null, route, onSendToAi }: VisualProps
               aria-label="Offline sandbox clone"
             >
               <div className="visual-pane-header" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
-                <strong>Offline Sandbox Snapshot — {route}</strong>
-                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                <strong>
+                  {siteClone
+                    ? `Temp Full-Site Clone (${siteClone.clonedRoutes.length} pages · ${siteClone.assetCount} assets · ${Math.round(siteClone.totalBytes / 1024)} KB${siteClone.usedPlaywright ? " · Playwright" : ""})`
+                    : `Offline Sandbox Snapshot — ${route}`}
+                </strong>
+                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={cloningSite}
+                    onClick={() => void handleStartFullSiteClone()}
+                  >
+                    {cloningSite ? "Cloning site…" : siteClone ? "Re-clone full site" : "Clone Full Site (Temp)"}
+                  </button>
+                  {siteClone ? (
+                    <>
+                      <select
+                        aria-label="Navigate cloned route"
+                        value={cloneActiveRoute}
+                        onChange={(e) => {
+                          setCloneActiveRoute(e.target.value);
+                          setCloneBanner(null);
+                        }}
+                      >
+                        {siteClone.clonedRoutes.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className={`button ${cloneMode === "inspect" ? "button-primary" : "button-secondary"}`}
+                        onClick={() => {
+                          const next = cloneMode === "browse" ? "inspect" : "browse";
+                          setCloneMode(next);
+                          const frame = document.querySelector('iframe[data-mapper-clone-frame="1"]') as HTMLIFrameElement | null;
+                          frame?.contentWindow?.postMessage({ type: "mapper:clone-set-mode", mode: next }, "*");
+                        }}
+                      >
+                        {cloneMode === "inspect" ? "Mode: Inspect" : "Mode: Browse"}
+                      </button>
+                      <button type="button" className="button button-secondary" onClick={() => void handleClearSiteClone()}>
+                        Offload temp clone
+                      </button>
+                    </>
+                  ) : null}
                   <button
                     type="button"
                     className="button button-secondary"
@@ -588,18 +728,36 @@ export function Visual({ session, crawl = null, route, onSendToAi }: VisualProps
                   ) : null}
                 </div>
               </div>
-              <iframe
-                title={`Offline sandbox clone of ${route}`}
-                sandbox="allow-scripts"
-                srcDoc={offlineCloneDoc}
-                style={{
-                  width: "100%",
-                  height: offlineFullScreen ? "70vh" : "520px",
-                  border: "1px solid var(--line)",
-                  borderRadius: "8px",
-                  background: "#fff",
-                }}
-              />
+              {cloneError ? <p className="panel-note" role="alert">{cloneError}</p> : null}
+              {cloneBanner ? <p className="scope-banner" role="status">{cloneBanner}</p> : null}
+              {siteClone ? (
+                <iframe
+                  data-mapper-clone-frame="1"
+                  title={`Temporary offline clone of ${cloneActiveRoute}`}
+                  sandbox="allow-scripts allow-same-origin"
+                  src={`mapper-clone://${siteClone.cloneId}${cloneActiveRoute.startsWith("/") ? cloneActiveRoute : `/${cloneActiveRoute}`}`}
+                  style={{
+                    width: "100%",
+                    height: offlineFullScreen ? "70vh" : "520px",
+                    border: "1px solid var(--line)",
+                    borderRadius: "8px",
+                    background: "#fff",
+                  }}
+                />
+              ) : (
+                <iframe
+                  title={`Offline sandbox clone of ${route}`}
+                  sandbox="allow-scripts"
+                  srcDoc={offlineCloneDoc}
+                  style={{
+                    width: "100%",
+                    height: offlineFullScreen ? "70vh" : "520px",
+                    border: "1px solid var(--line)",
+                    borderRadius: "8px",
+                    background: "#fff",
+                  }}
+                />
+              )}
               {inspectedElement ? (
                 <div className="overview-metric-box" style={{ marginTop: "0.65rem" }}>
                   <strong>
@@ -608,6 +766,7 @@ export function Visual({ session, crawl = null, route, onSendToAi }: VisualProps
                     {inspectedElement.className ? ` .${inspectedElement.className.split(/\s+/).join(".")}` : ""}
                   </strong>
                   {inspectedElement.text ? <p className="panel-note">Text: {inspectedElement.text}</p> : null}
+                  {inspectedElement.styles ? <p className="panel-note">Computed: <code>{inspectedElement.styles}</code></p> : null}
                   <pre className="code-preview">{inspectedElement.html}</pre>
                 </div>
               ) : (

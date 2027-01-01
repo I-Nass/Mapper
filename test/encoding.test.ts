@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { decodeEncodedValue, detectEncodings } from "../src/core/analysis/encoding.ts";
+import {
+  autoPeelEncoded,
+  decodeEncodedValue,
+  detectEncodings,
+  encodeValue,
+  sha256Hex,
+} from "../src/core/analysis/encoding.ts";
 
 test("decodes Base64, Base64URL, hex, URL and common HTML entities", () => {
   assert.equal(decodeEncodedValue("base64", "SGVsbG8g4pyT"), "Hello ✓");
@@ -33,4 +39,24 @@ test("decodes Unicode escapes and suggests common encodings without claiming ver
   const detected = detectEncodings("eyJhbGciOiJub25lIn0.eyJzdWIiOiJhIn0.signature");
   assert.equal(detected.candidates[0]?.kind, "jwt");
   assert.equal(detectEncodings("a".repeat(64)).hashHint?.includes("SHA-256"), true);
+});
+
+test("expanded decoder supports Basic Auth, timestamps, UUID/ULID, Base32, binary, ROT13, CharCode, encode, and auto-peel", async () => {
+  assert.match(decodeEncodedValue("basic-auth", "Basic YWRtaW46cGFzcw=="), /Username: admin/);
+  assert.match(decodeEncodedValue("timestamp", "1735742400"), /UTC: 2025-01-01/);
+  assert.match(decodeEncodedValue("uuid-ulid", "01ARZ3NDEKTSV4RRFFQ69G5FAV"), /Format: ULID/);
+  assert.equal(decodeEncodedValue("base32", "JBSWY3DPEBLW64TMMQ======"), "Hello World");
+  assert.equal(decodeEncodedValue("binary", "01001000 01101001"), "Hi");
+  assert.equal(decodeEncodedValue("rot13", "Uryyb"), "Hello");
+  assert.equal(decodeEncodedValue("js-charcode", "String.fromCharCode(72, 105)"), "Hi");
+  assert.equal(encodeValue("base64", "Mapper"), "TWFwcGVy");
+  assert.equal(encodeValue("hex", "Hi"), "4869");
+
+  const layered = encodeURIComponent(btoa("hello-mapper!"));
+  const peeled = autoPeelEncoded(layered);
+  assert.ok(peeled.length >= 2);
+  assert.equal(peeled[peeled.length - 1].output, "hello-mapper!");
+
+  const hash = await sha256Hex("mapper");
+  assert.equal(hash.length, 64);
 });

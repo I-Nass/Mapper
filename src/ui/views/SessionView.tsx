@@ -46,6 +46,7 @@ interface SessionPanelProps {
   onOpenCodeFlow?: (query: string) => void;
   onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
   onSendToAi?: (item: AiContextItem) => void;
+  onDecodeValue?: (value: string) => void;
 }
 
 /** A session view. The chip stays visible on every view (Section 25.5). */
@@ -58,6 +59,7 @@ export function SessionView({
   onOpenCodeFlow,
   onRefetchResource,
   onSendToAi,
+  onDecodeValue,
 }: SessionPanelProps) {
   const title = TITLES[view];
   const hasData = result !== null || crawl !== null;
@@ -97,7 +99,7 @@ export function SessionView({
         view === "resources" ? (
           <ResourcesBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} onRefetchResource={onRefetchResource} onSendToAi={onSendToAi} />
         ) : view === "findings" ? (
-          <FindingsBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} onRefetchResource={onRefetchResource} onSendToAi={onSendToAi} />
+          <FindingsBody session={session} result={result} crawl={crawl} onOpenCodeFlow={onOpenCodeFlow} onRefetchResource={onRefetchResource} onSendToAi={onSendToAi} onDecodeValue={onDecodeValue} />
         ) : (
           <StructureFallback result={result} crawl={crawl} />
         )
@@ -468,6 +470,7 @@ function FindingsBody({
   onOpenCodeFlow,
   onRefetchResource,
   onSendToAi,
+  onDecodeValue,
 }: {
   session: SessionRecord;
   result: ScanResult | null;
@@ -475,6 +478,7 @@ function FindingsBody({
   onOpenCodeFlow?: (query: string) => void;
   onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
   onSendToAi?: (item: AiContextItem) => void;
+  onDecodeValue?: (value: string) => void;
 }) {
   const evidenceIndex = useMemo(() => crawl ? buildEvidenceIndex(crawl) : [], [crawl]);
   const saved = readSavedView(`findings:${session.sessionId}`, { severityFilter: "all" as const, categoryFilter: "all", locationFilter: "", indicatorConfidence: "all" as const, showSourceComments: false });
@@ -926,6 +930,15 @@ function FindingsBody({
                         }
                       >
                         Send to AI
+                      </button>
+                    ) : null}{" "}
+                    {onDecodeValue && (finding.reveal || finding.evidence) ? (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => onDecodeValue(finding.reveal ?? finding.evidence ?? "")}
+                      >
+                        Decode
                       </button>
                     ) : null}
                   </p>

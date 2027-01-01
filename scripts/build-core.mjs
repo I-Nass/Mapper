@@ -11,6 +11,7 @@ const entryPoints = {
   scanCli: "src/core/scan/scanCli.ts",
   crawlCli: "src/core/discovery/crawlCli.ts",
   routeCli: "src/core/visual/routeCli.ts",
+  cloneSiteCli: "src/core/visual/cloneSiteCli.ts",
   resourceCli: "src/core/net/resourceCli.ts",
   saveArtifactsCli: "src/core/db/saveArtifactsCli.ts",
   authCaptureCli: "src/core/net/authCaptureCli.ts",

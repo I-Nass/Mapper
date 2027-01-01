@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return () => ipcRenderer.removeListener("mapper:crawl-progress", handler);
   },
   fetchRoute: (payload) => ipcRenderer.invoke("mapper:fetch-route", payload),
+  cloneSite: (payload) => ipcRenderer.invoke("mapper:clone-site", payload),
+  cleanupSiteClone: (cloneId) => ipcRenderer.invoke("mapper:clone-cleanup", cloneId),
   fetchResource: (payload) => ipcRenderer.invoke("mapper:fetch-resource", payload),
   domainRecon: (payload) => ipcRenderer.invoke("mapper:domain-recon", payload),
   sshInventory: (payload) => ipcRenderer.invoke("mapper:ssh-inventory", payload),

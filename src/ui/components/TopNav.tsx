@@ -35,11 +35,20 @@ interface TopNavProps {
   onTab: (tab: TabId) => void;
   session: SessionView | null;
   onOpenPalette?: () => void;
+  onOpenWorkbench?: () => void;
   onToggleAiChat?: () => void;
   aiChatOpen?: boolean;
 }
 
-export function TopNav({ tab, onTab, session, onOpenPalette, onToggleAiChat, aiChatOpen = false }: TopNavProps) {
+export function TopNav({
+  tab,
+  onTab,
+  session,
+  onOpenPalette,
+  onOpenWorkbench,
+  onToggleAiChat,
+  aiChatOpen = false,
+}: TopNavProps) {
   return (
     <header className="top-nav">
       <div className="brand">
@@ -84,6 +93,16 @@ export function TopNav({ tab, onTab, session, onOpenPalette, onToggleAiChat, aiC
             title="Quick jump (Ctrl+K)"
           >
             Jump… <kbd>Ctrl+K</kbd>
+          </button>
+        ) : null}
+        {onOpenWorkbench ? (
+          <button
+            type="button"
+            className="nav-search-btn"
+            onClick={onOpenWorkbench}
+            title="Open Analyst Decoder & Security Workbench (Ctrl+Shift+D)"
+          >
+            Workbench
           </button>
         ) : null}
         {onToggleAiChat ? (

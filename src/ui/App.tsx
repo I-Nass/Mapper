@@ -6,6 +6,7 @@ import { getDatabase } from "./db.ts";
 import { readSavedView, writeSavedView } from "./savedViews.ts";
 import { AiSideChat } from "./components/AiSideChat.tsx";
 import { CommandPalette } from "./components/CommandPalette.tsx";
+import { EncodingDecoder } from "./components/EncodingDecoder.tsx";
 import { FirstRunNote } from "./components/FirstRunNote.tsx";
 import { StatusBar } from "./components/StatusBar.tsx";
 import { TargetForm } from "./components/TargetForm.tsx";
@@ -59,6 +60,8 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [workbenchValue, setWorkbenchValue] = useState("");
   const [aiContext, setAiContext] = useState<AiContextItem[]>([]);
   const [codeFlowRequest, setCodeFlowRequest] = useState<{ query: string; nonce: number } | null>(null);
   const crawlAbortRef = useRef<AbortController | null>(null);
@@ -112,6 +115,16 @@ export function App() {
     }
   }
 
+  function handleOpenWorkbench(initialValue = "") {
+    if (initialValue) setWorkbenchValue(initialValue);
+    setWorkbenchOpen(true);
+  }
+
+  function cleanupTempClones() {
+    const api = (window as unknown as { electronAPI?: { cleanupSiteClone?: (id: string) => Promise<boolean> } }).electronAPI;
+    void api?.cleanupSiteClone?.("all");
+  }
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -120,6 +133,9 @@ export function App() {
       } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a") {
         event.preventDefault();
         setAiChatOpen((open) => !open);
+      } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        setWorkbenchOpen((open) => !open);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -248,6 +264,7 @@ export function App() {
   }
 
   function handleDeleteSession(sessionId: string) {
+    cleanupTempClones();
     setSessions((current) => {
       const updated = current.filter((entry) => entry.sessionId !== sessionId);
       saveSessions(storage, updated);
@@ -411,6 +428,7 @@ export function App() {
   }
 
   function handleOpen(entry: SessionView) {
+    cleanupTempClones();
     setSession(entry);
     setBrowserScope(entry);
     setScanResult(null);
@@ -457,6 +475,7 @@ export function App() {
         onTab={setTab}
         session={session}
         onOpenPalette={() => setPaletteOpen(true)}
+        onOpenWorkbench={() => handleOpenWorkbench("")}
         onToggleAiChat={() => setAiChatOpen((v) => !v)}
         aiChatOpen={aiChatOpen}
       />
@@ -539,6 +558,7 @@ export function App() {
             onOpenCodeFlow={handleOpenCodeFlow}
             onRefetchResource={handleRefetchResource}
             onSendToAi={handleSendToAi}
+            onDecodeValue={handleOpenWorkbench}
           />
         ) : null}
         {tab === "history" ? (
@@ -573,6 +593,14 @@ export function App() {
         onInsertReportSummary={handleInsertReportSummary}
         onSaveFindingNote={handleSaveFindingNoteFromAi}
       />
+      {workbenchOpen ? (
+        <EncodingDecoder
+          asModal
+          initialValue={workbenchValue}
+          onSendToAi={handleSendToAi}
+          onClose={() => setWorkbenchOpen(false)}
+        />
+      ) : null}
       {settingsOpen ? <SettingsDialog onClose={() => setSettingsOpen(false)} /> : null}
     </div>
   );

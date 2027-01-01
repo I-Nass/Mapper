@@ -2000,6 +2000,24 @@ th {
   gap: 0.5rem;
 }
 
+/* Global Analyst Decoder & Security Workbench Modal */
+.workbench-modal {
+  width: min(780px, 94vw);
+  max-height: 84vh;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1rem 1.15rem;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+}
+
+.workbench-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
 .visual-evidence-panel {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

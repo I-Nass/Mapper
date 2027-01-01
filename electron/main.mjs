@@ -8,11 +8,50 @@
  * in src/core/net in a later phase, over IPC.
  */
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell } from "electron";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: "mapper-clone", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+/** Temporary offline clone directories keyed by cloneId. Offloaded on session end / quit. */
+const activeCloneDirs = new Map();
+
+function mimeForExt(ext) {
+  switch (ext.toLowerCase()) {
+    case ".html": return "text/html; charset=utf-8";
+    case ".css": return "text/css; charset=utf-8";
+    case ".svg": return "image/svg+xml";
+    case ".png": return "image/png";
+    case ".jpg":
+    case ".jpeg": return "image/jpeg";
+    case ".webp": return "image/webp";
+    case ".gif": return "image/gif";
+    case ".woff2": return "font/woff2";
+    case ".woff": return "font/woff";
+    case ".ttf": return "font/ttf";
+    case ".json": return "application/json; charset=utf-8";
+    default: return "application/octet-stream";
+  }
+}
+
+function cleanupCloneDir(cloneId) {
+  const dir = activeCloneDirs.get(cloneId);
+  if (dir) {
+    activeCloneDirs.delete(cloneId);
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+function cleanupAllCloneDirs() {
+  for (const id of [...activeCloneDirs.keys()]) {
+    cleanupCloneDir(id);
+  }
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const isDev = process.argv.includes("--dev");
@@ -26,7 +65,13 @@ const isDev = process.argv.includes("--dev");
 let previewNetworkLock = false;
 
 function isAppRequest(url) {
-  if (url.startsWith("file:") || url.startsWith("data:") || url.startsWith("blob:") || url.startsWith("devtools:")) {
+  if (
+    url.startsWith("file:") ||
+    url.startsWith("data:") ||
+    url.startsWith("blob:") ||
+    url.startsWith("devtools:") ||
+    url.startsWith("mapper-clone:")
+  ) {
     return true;
   }
   return isDev && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(url);
@@ -412,12 +457,59 @@ ipcMain.handle("mapper:select-ssh-key", async () => {
   return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
 });
 
+ipcMain.handle("mapper:clone-site", async (_event, payload) => {
+  const manifest = await runCli(coreScript("visual", "cloneSiteCli.ts"), payload);
+  if (manifest && manifest.cloneId && manifest.tempDir) {
+    activeCloneDirs.set(manifest.cloneId, manifest.tempDir);
+  }
+  return manifest;
+});
+
+ipcMain.handle("mapper:clone-cleanup", (_event, cloneId) => {
+  if (cloneId === "all") cleanupAllCloneDirs();
+  else if (cloneId) cleanupCloneDir(cloneId);
+  return true;
+});
+
 ipcMain.handle("mapper:preview-lock", (_event, on) => {
   previewNetworkLock = on === true;
   return previewNetworkLock;
 });
 
+app.on("before-quit", () => {
+  cleanupAllCloneDirs();
+});
+
 app.whenReady().then(() => {
+  protocol.handle("mapper-clone", (request) => {
+    try {
+      const u = new URL(request.url);
+      const cloneId = u.hostname;
+      const baseDir = activeCloneDirs.get(cloneId);
+      if (!baseDir) return new Response("Offline clone expired or offloaded.", { status: 404 });
+      const rel = decodeURIComponent(u.pathname || "/").replace(/^\/+/, "");
+      let candidate = rel ? resolve(baseDir, rel) : resolve(baseDir, "index.html");
+      if (!candidate.startsWith(resolve(baseDir))) {
+        return new Response("Forbidden path.", { status: 403 });
+      }
+      if (!existsSync(candidate) || !extname(candidate)) {
+        const asIndex = resolve(baseDir, rel, "index.html");
+        if (asIndex.startsWith(resolve(baseDir)) && existsSync(asIndex)) {
+          candidate = asIndex;
+        }
+      }
+      if (!existsSync(candidate)) {
+        return new Response("Route or asset not present in temporary offline clone.", { status: 404 });
+      }
+      const data = readFileSync(candidate);
+      return new Response(data, {
+        status: 200,
+        headers: { "content-type": mimeForExt(extname(candidate)) },
+      });
+    } catch {
+      return new Response("Malformed clone URL.", { status: 400 });
+    }
+  });
   installPreviewNetworkLock();
   installApplicationMenu();
   createWindow();
