@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import type { AiContextItem } from "../../core/ai/assistant.ts";
 import { createProject, listProjects, type ProjectRow } from "../../core/db/scopeRepository.ts";
 import type { CrawlProgress, CrawlResult } from "../../core/discovery/crawler.ts";
 import { scoreArc } from "../../core/visual/arc.ts";
@@ -23,6 +24,7 @@ interface OverviewProps {
   onRerunLast: () => void;
   onRefetchKeyword?: (keyword: string) => void;
   onOpenCodeFlow?: (query: string) => void;
+  onSendToAi?: (item: AiContextItem) => void;
   onNavigate: (tab: TabId) => void;
   onOpenSession: (session: SessionView) => void;
   onRescanSeeds?: (seeds: string[]) => void;
@@ -40,6 +42,7 @@ export function Overview({
   onRerunLast,
   onRefetchKeyword,
   onOpenCodeFlow,
+  onSendToAi,
   onNavigate,
   onOpenSession,
   onRescanSeeds,
@@ -318,6 +321,31 @@ export function Overview({
             {onOpenCodeFlow ? (
               <button type="button" className="button button-secondary" onClick={() => onOpenCodeFlow("")}>
                 Open Code Flow →
+              </button>
+            ) : null}
+            {onSendToAi ? (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() =>
+                  onSendToAi({
+                    id: `session:${session.sessionId}`,
+                    kind: "session",
+                    title: `Session ${session.targetUrl}`,
+                    content: [
+                      `Target: ${session.targetUrl} (${scanKindLabel(session)})`,
+                      `Routes: ${routesCount}, Resources: ${resourcesCount}, Endpoints: ${endpointsCount}, Findings: ${findings.length} (${highFindings.length} high/medium)`,
+                      crawl?.tls ? `TLS: ${crawl.tls.protocol ?? "—"} · ${crawl.tls.cipher ?? "—"} · Issuer: ${crawl.tls.issuer ?? "—"}` : "",
+                      findings.length > 0
+                        ? `Top findings:\n${findings.slice(0, 8).map((f) => `- [${f.severity}] ${f.title} (${f.category})`).join("\n")}`
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join("\n"),
+                  })
+                }
+              >
+                Send to AI
               </button>
             ) : null}
           </div>

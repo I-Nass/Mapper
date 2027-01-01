@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AiContextItem } from "../core/ai/assistant.ts";
+import { updateFindingNote } from "../core/db/artifactRepository.ts";
+import { getDatabase } from "./db.ts";
+import { readSavedView, writeSavedView } from "./savedViews.ts";
 import { AiSideChat } from "./components/AiSideChat.tsx";
 import { CommandPalette } from "./components/CommandPalette.tsx";
 import { FirstRunNote } from "./components/FirstRunNote.tsx";
@@ -67,6 +70,46 @@ export function App() {
       return [...rest, item].slice(-12);
     });
     setAiChatOpen(true);
+  }
+
+  function handleInsertReportSummary(summary: string) {
+    const current = readSavedView("report:settings", {
+      sessionId: session?.sessionId ?? null,
+      engagementTitle: "",
+      organization: "",
+      logoUrl: "",
+      redactionProfile: "partial" as const,
+      assessor: "",
+      executiveSummary: "",
+      includeScope: true,
+      includeDecisions: true,
+      includeArtifacts: true,
+      includeFindings: true,
+    });
+    writeSavedView("report:settings", { ...current, executiveSummary: summary });
+  }
+
+  async function handleSaveFindingNoteFromAi(
+    findingRef: { title: string; evidence: string | null },
+    note: string,
+  ): Promise<void> {
+    setCrawlResult((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        findings: current.findings.map((f) =>
+          f.title === findingRef.title && (f.evidence ?? null) === findingRef.evidence ? { ...f, note } : f,
+        ),
+      };
+    });
+    if (session?.dbSessionId) {
+      try {
+        const db = await getDatabase();
+        await updateFindingNote(db, session.dbSessionId, findingRef.title, findingRef.evidence, note);
+      } catch {
+        // Non-fatal if DB write fails.
+      }
+    }
   }
 
   useEffect(() => {
@@ -446,6 +489,7 @@ export function App() {
             onRerunLast={handleRerunLast}
             onRefetchKeyword={handleRefetchByKeyword}
             onOpenCodeFlow={handleOpenCodeFlow}
+            onSendToAi={handleSendToAi}
             onNavigate={setTab}
             onOpenSession={handleOpen}
             onRescanSeeds={handleCoverageRescan}
@@ -462,6 +506,7 @@ export function App() {
             codeFlowRequest={codeFlowRequest}
             onRoleSubscan={handleRoleSubscan}
             onRefetchResource={handleRefetchResource}
+            onSendToAi={handleSendToAi}
           />
         ) : null}
         {tab === "visual" ? (
@@ -480,9 +525,9 @@ export function App() {
           />
         ) : null}
         {tab === "endpoints" ? (
-          <Endpoints session={session} crawl={crawlResult} scanning={scanning} onOpenCodeFlow={handleOpenCodeFlow} />
+          <Endpoints session={session} crawl={crawlResult} scanning={scanning} onOpenCodeFlow={handleOpenCodeFlow} onSendToAi={handleSendToAi} />
         ) : null}
-        {tab === "technology" ? <Technology session={session} result={scanResult} crawl={crawlResult} onOpenCodeFlow={handleOpenCodeFlow} onRefetchResource={handleRefetchResource} /> : null}
+        {tab === "technology" ? <Technology session={session} result={scanResult} crawl={crawlResult} onOpenCodeFlow={handleOpenCodeFlow} onRefetchResource={handleRefetchResource} onSendToAi={handleSendToAi} /> : null}
         {tab === "design" ? <Design session={session} result={scanResult} crawl={crawlResult} /> : null}
         {tab === "findings" ? (
           <SessionPanel
@@ -522,10 +567,11 @@ export function App() {
       <AiSideChat
         open={aiChatOpen}
         onClose={() => setAiChatOpen(false)}
-        onOpenSettings={() => setSettingsOpen(true)}
         contextItems={aiContext}
         onRemoveContext={(id) => setAiContext((prev) => prev.filter((item) => item.id !== id))}
         onClearContext={() => setAiContext([])}
+        onInsertReportSummary={handleInsertReportSummary}
+        onSaveFindingNote={handleSaveFindingNoteFromAi}
       />
       {settingsOpen ? <SettingsDialog onClose={() => setSettingsOpen(false)} /> : null}
     </div>

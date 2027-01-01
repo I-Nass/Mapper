@@ -329,18 +329,38 @@ ipcMain.handle("mapper:ai-clear-key", (_event, provider) => {
   return true;
 });
 
-ipcMain.handle("mapper:ai-chat", async (_event, payload) => {
-  const { provider, model, apiKey, baseUrl, systemPrompt, messages } = payload ?? {};
-  const key = String(apiKey ?? "").trim();
-  if (provider !== "ollama" && key === "") {
-    throw new Error("Paste an API key in Settings → AI Assistant before sending a message.");
+ipcMain.handle("mapper:ai-test", async (_event, payload) => {
+  const { provider, apiKey, baseUrl } = payload ?? {};
+  try {
+    if (provider === "ollama") {
+      const base = String(baseUrl || "http://127.0.0.1:11434").replace(/\/$/, "");
+      const res = await fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(8_000) });
+      if (!res.ok) return { ok: false, message: `Ollama returned HTTP ${res.status}.` };
+      const data = await res.json();
+      const models = (data?.models ?? []).map((m) => m.name).filter(Boolean);
+      return { ok: true, message: models.length ? `Connected to Ollama (${models.length} local model(s)).` : "Connected to Ollama (no models pulled yet).", models };
+    }
+    if (!String(apiKey ?? "").trim()) return { ok: false, message: "Enter an API key first." };
+    return { ok: true, message: `Ready to connect to ${provider}. Send a message to verify model access.` };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
-  if (provider === "openai" || provider === "openrouter") {
+});
+
+ipcMain.handle("mapper:ai-chat", async (_event, payload) => {
+  const { provider, model, apiKey, baseUrl, temperature, maxTokens, systemPrompt, messages } = payload ?? {};
+  const key = String(apiKey ?? "").trim();
+  const temp = typeof temperature === "number" ? temperature : 0.3;
+  const maxT = typeof maxTokens === "number" ? maxTokens : 1500;
+  if (provider !== "ollama" && key === "") {
+    throw new Error("Paste an API key in Configure before sending a message.");
+  }
+  if (provider === "openai" || provider === "openrouter" || provider === "custom-openai") {
     const endpoint = baseUrl || (provider === "openrouter" ? "https://openrouter.ai/api/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages: [{ role: "system", content: systemPrompt }, ...(messages ?? [])] }),
+      body: JSON.stringify({ model, temperature: temp, max_tokens: maxT, messages: [{ role: "system", content: systemPrompt }, ...(messages ?? [])] }),
       signal: AbortSignal.timeout(45_000),
     });
     if (!res.ok) throw new Error(`Provider returned HTTP ${res.status}: ${(await res.text()).slice(0, 240)}`);
@@ -351,7 +371,7 @@ ipcMain.handle("mapper:ai-chat", async (_event, payload) => {
     const res = await fetch(baseUrl || "https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model, max_tokens: 1500, system: systemPrompt, messages: messages ?? [] }),
+      body: JSON.stringify({ model, max_tokens: maxT, temperature: temp, system: systemPrompt, messages: messages ?? [] }),
       signal: AbortSignal.timeout(45_000),
     });
     if (!res.ok) throw new Error(`Anthropic returned HTTP ${res.status}: ${(await res.text()).slice(0, 240)}`);
@@ -366,6 +386,7 @@ ipcMain.handle("mapper:ai-chat", async (_event, payload) => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
+        generationConfig: { temperature: temp, maxOutputTokens: maxT },
         contents: (messages ?? []).map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
       }),
       signal: AbortSignal.timeout(45_000),
@@ -378,7 +399,7 @@ ipcMain.handle("mapper:ai-chat", async (_event, payload) => {
   const res = await fetch(`${ollamaBase}/api/chat`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model, stream: false, messages: [{ role: "system", content: systemPrompt }, ...(messages ?? [])] }),
+    body: JSON.stringify({ model, stream: false, options: { temperature: temp, num_predict: maxT }, messages: [{ role: "system", content: systemPrompt }, ...(messages ?? [])] }),
     signal: AbortSignal.timeout(60_000),
   });
   if (!res.ok) throw new Error(`Ollama returned HTTP ${res.status}: ${(await res.text()).slice(0, 240)}`);

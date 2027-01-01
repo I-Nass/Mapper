@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { DEFAULT_AI_MODELS, type AiConfig, type AiProvider } from "../../core/ai/assistant.ts";
+import { DEFAULT_AI_MODELS, type AiConfig, type AiKeyStorageMode, type AiProvider } from "../../core/ai/assistant.ts";
 import { CRAWL_MODES } from "../../core/discovery/modes.ts";
-import { loadAiConfig, persistApiKeyIfOptedIn, resolveApiKey, saveAiConfig } from "../aiConfig.ts";
+import { loadAiConfig, persistApiKeyByMode, resolveApiKey, saveAiConfig } from "../aiConfig.ts";
 import { loadPreferences, savePreferences, type MapperPreferences } from "../preferences.ts";
 import { listClientProfiles } from "../../core/net/clientProfiles.ts";
 
@@ -19,12 +19,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   async function handleSave(): Promise<void> {
     savePreferences(preferences);
     saveAiConfig(aiConfig);
-    const keyRes = await persistApiKeyIfOptedIn(
-      aiConfig.provider,
-      apiKey,
-      aiConfig.rememberKeyInKeychain === true,
-    );
-    setKeyNote(keyRes.reason ?? (keyRes.saved ? "API key encrypted in OS keychain." : "API key held in memory for this session."));
+    const keyRes = await persistApiKeyByMode(aiConfig.provider, apiKey, aiConfig.keyStorage);
+    setKeyNote(keyRes.note);
     setSaved(true);
   }
 
@@ -59,6 +55,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <option value="anthropic">Anthropic (Claude)</option>
             <option value="gemini">Google Gemini</option>
             <option value="openrouter">OpenRouter</option>
+            <option value="custom-openai">Custom OpenAI-Compatible Endpoint</option>
             <option value="ollama">Local Ollama (100% offline)</option>
           </select>
 
@@ -72,7 +69,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 
           {aiConfig.provider !== "ollama" ? (
             <>
-              <label htmlFor="ai-key">API key (kept in memory unless keychain opt-in is checked)</label>
+              <label htmlFor="ai-key">API key</label>
               <input
                 id="ai-key"
                 type="password"
@@ -81,27 +78,31 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 value={apiKey}
                 onChange={(e) => { setApiKey(e.target.value); setSaved(false); }}
               />
-              <label className="field-check">
-                <input
-                  type="checkbox"
-                  checked={aiConfig.rememberKeyInKeychain === true}
-                  onChange={(e) => { setAiConfig((cur) => ({ ...cur, rememberKeyInKeychain: e.target.checked })); setSaved(false); }}
-                />
-                Encrypt and remember key in OS keychain (Electron safeStorage)
-              </label>
+              <label htmlFor="ai-key-storage">API key storage</label>
+              <select
+                id="ai-key-storage"
+                value={aiConfig.keyStorage}
+                onChange={(e) => { setAiConfig((cur) => ({ ...cur, keyStorage: e.target.value as AiKeyStorageMode })); setSaved(false); }}
+              >
+                <option value="memory">Memory only (cleared when app closes)</option>
+                <option value="keychain">OS Keychain (Electron safeStorage)</option>
+                <option value="db-encrypted">Encrypted in local PGlite DB (AES-256-GCM)</option>
+              </select>
             </>
-          ) : (
+          ) : null}
+
+          {aiConfig.provider === "ollama" || aiConfig.provider === "custom-openai" ? (
             <>
-              <label htmlFor="ai-baseurl">Ollama base URL</label>
+              <label htmlFor="ai-baseurl">Endpoint / Base URL</label>
               <input
                 id="ai-baseurl"
                 type="text"
-                placeholder="http://127.0.0.1:11434"
+                placeholder={aiConfig.provider === "ollama" ? "http://127.0.0.1:11434" : "https://api.groq.com/openai/v1/chat/completions"}
                 value={aiConfig.baseUrl ?? ""}
                 onChange={(e) => { setAiConfig((cur) => ({ ...cur, baseUrl: e.target.value })); setSaved(false); }}
               />
             </>
-          )}
+          ) : null}
 
           <label className="field-check">
             <input

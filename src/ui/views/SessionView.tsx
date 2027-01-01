@@ -921,6 +921,7 @@ function FindingsBody({
                             kind: "finding",
                             title: `[${finding.severity}] ${finding.title}`,
                             content: `Category: ${finding.category}\nDetail: ${finding.detail ?? ""}\nLocation: ${finding.sourceUrl ?? ""}${finding.line ? `:${finding.line}` : ""}\nEvidence: ${finding.evidence ?? ""}`,
+                            findingRef: { title: finding.title, evidence: finding.evidence },
                           })
                         }
                       >

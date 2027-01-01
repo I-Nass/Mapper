@@ -2,27 +2,51 @@
  * Optional Bring-Your-Own-Key (BYOK) defensive AI assistant core.
  *
  * Pure TypeScript + native fetch (zero external SDKs). Supports OpenAI,
- * Anthropic, Google Gemini, OpenRouter, and local Ollama. Includes a strict
- * redaction gate (on by default) and defensive authorized-audit system prompts.
+ * Anthropic, Google Gemini, OpenRouter, custom OpenAI-compatible endpoints,
+ * and local Ollama. Includes a strict redaction gate (on by default), 6
+ * built-in defensive & learning presets, and connection testing.
  */
 
-export type AiProvider = "openai" | "anthropic" | "gemini" | "openrouter" | "ollama";
+export type AiProvider = "openai" | "anthropic" | "gemini" | "openrouter" | "custom-openai" | "ollama";
 
-export type AiPresetId = "appsec-triage" | "code-flow" | "infra-hardening" | "report-writer";
+export type AiKeyStorageMode = "memory" | "keychain" | "db-encrypted";
+
+export type AiPresetId =
+  | "appsec-triage"
+  | "beginner-mentor"
+  | "code-flow"
+  | "api-surface"
+  | "infra-hardening"
+  | "report-writer";
 
 export interface AiConfig {
   provider: AiProvider;
   model: string;
   baseUrl?: string;
+  temperature: number;
+  maxTokens: number;
+  contextMaxChars: number;
   strictRedaction: boolean;
-  rememberKeyInKeychain?: boolean;
+  keyStorage: AiKeyStorageMode;
 }
 
 export interface AiContextItem {
   id: string;
-  kind: "finding" | "indicator" | "source" | "codeflow" | "visual" | "domain" | "ssh" | "session";
+  kind:
+    | "finding"
+    | "indicator"
+    | "source"
+    | "codeflow"
+    | "visual"
+    | "domain"
+    | "ssh"
+    | "endpoint"
+    | "technology"
+    | "session";
   title: string;
   content: string;
+  /** Optional metadata so "Save as Finding Note" knows which finding to update. */
+  findingRef?: { title: string; evidence: string | null };
 }
 
 export interface AiMessage {
@@ -32,10 +56,11 @@ export interface AiMessage {
 }
 
 export interface AiPreset {
-  id: AiPresetId;
+  id: string;
   label: string;
   systemPrompt: string;
   quickPrompt: string;
+  custom?: boolean;
 }
 
 export const DEFAULT_AI_MODELS: Record<AiProvider, string> = {
@@ -43,43 +68,56 @@ export const DEFAULT_AI_MODELS: Record<AiProvider, string> = {
   anthropic: "claude-3-5-sonnet-latest",
   gemini: "gemini-2.5-flash",
   openrouter: "openai/gpt-4o-mini",
+  "custom-openai": "llama-3.1-70b-versatile",
   ollama: "llama3.1",
 };
 
 const DEFENSIVE_PREAMBLE =
-  "You are an authorized defensive security and application-architecture assistant embedded inside Mapper, a read-only reconnaissance and mapping desktop tool. " +
-  "Your role is strictly defensive: explain observed client-side code, prioritize passive exposure and misconfiguration findings, recommend defensive verification checks and remediations, and draft clear engineering/audit summaries. " +
+  "You are an authorized defensive security, education, and application-architecture assistant embedded inside Mapper, a read-only reconnaissance and mapping desktop tool. " +
+  "Your role is strictly defensive and educational: explain observed client-side code, prioritize passive exposure and misconfiguration findings, recommend defensive verification checks and remediations, teach web security fundamentals clearly, and draft engineering/audit summaries. " +
   "Do not generate offensive exploit payloads, weaponized attack scripts, or unauthorized intrusion instructions.";
 
 export const AI_PRESETS: readonly AiPreset[] = [
   {
     id: "appsec-triage",
-    label: "Defensive AppSec Triage",
-    systemPrompt: `${DEFENSIVE_PREAMBLE} Focus on triaging findings and CWE indicators, identifying likely false positives, explaining root causes, and providing concrete remediation steps.`,
-    quickPrompt: "Prioritize the attached findings, flag any likely false positives, and outline defensive verification and remediation steps.",
+    label: "AppSec & Bug Bounty Triage",
+    systemPrompt: `${DEFENSIVE_PREAMBLE} Focus on triaging findings and CWE indicators, identifying likely false positives, evaluating severity/impact, and providing safe defensive verification steps and concrete remediations.`,
+    quickPrompt: "Prioritize the attached findings, flag any likely false positives, and outline safe verification and remediation steps.",
+  },
+  {
+    id: "beginner-mentor",
+    label: "Web Security Mentor (Beginner / Learning)",
+    systemPrompt: `${DEFENSIVE_PREAMBLE} Act as a patient, practical web-security teacher for beginners. Explain every term (like CSP, HSTS, CORS, IDOR, source maps, JWTs, or DNS records) in plain language with everyday analogies, explain why the issue matters in real apps, show how developers fix it cleanly, and end with 2–3 safe study takeaways.`,
+    quickPrompt: "Explain the attached finding or code to me step-by-step as a beginner: what it means, why it matters, and how developers fix it.",
   },
   {
     id: "code-flow",
-    label: "Frontend & Code Flow Explainer",
-    systemPrompt: `${DEFENSIVE_PREAMBLE} Focus on explaining JavaScript/TypeScript functions, call graphs, shared state lineage, and API interactions in plain engineering language.`,
+    label: "Frontend & Code Flow Reverse-Mapping",
+    systemPrompt: `${DEFENSIVE_PREAMBLE} Focus on explaining minified or unpacked JavaScript/TypeScript functions, call graphs, shared state lineage, and client-side auth/API interactions in plain engineering language.`,
     quickPrompt: "Explain what the attached code/functions do, how data flows between them, and any defensive hardening improvements.",
   },
   {
+    id: "api-surface",
+    label: "API & Endpoint Surface Analyst",
+    systemPrompt: `${DEFENSIVE_PREAMBLE} Focus on reviewing discovered REST, GraphQL, WebSocket, and HTML form surfaces, checking for missing authz/IDOR/BOLA verification points, schema hygiene, and rate-limiting recommendations.`,
+    quickPrompt: "Review the attached API endpoints and form metadata, highlight the highest-priority authorization/validation checks, and suggest defensive improvements.",
+  },
+  {
     id: "infra-hardening",
-    label: "Infrastructure & DNS Hardening",
-    systemPrompt: `${DEFENSIVE_PREAMBLE} Focus on reviewing TLS, HTTP security headers, DNS/SPF/DMARC/CAA posture, and read-only SSH listener/service inventories.`,
+    label: "Infrastructure, DNS & Server Hardening",
+    systemPrompt: `${DEFENSIVE_PREAMBLE} Focus on reviewing TLS, HTTP security headers, DNS/SPF/DMARC/CAA posture, dangling CNAME leads, and read-only SSH listener/service inventories.`,
     quickPrompt: "Review the attached DNS, TLS, header, or server inventory posture and list the top hardening priorities.",
   },
   {
     id: "report-writer",
     label: "Executive & Audit Report Writer",
-    systemPrompt: `${DEFENSIVE_PREAMBLE} Focus on translating technical evidence into concise, non-alarmist executive summaries and structured remediation checklists.`,
+    systemPrompt: `${DEFENSIVE_PREAMBLE} Focus on translating technical evidence into concise, non-alarmist executive summaries and structured remediation checklists ready for PDF and Markdown reports.`,
     quickPrompt: "Draft a concise executive summary and prioritized remediation checklist from the attached evidence.",
   },
 ];
 
-export function presetById(id: AiPresetId): AiPreset {
-  return AI_PRESETS.find((p) => p.id === id) ?? AI_PRESETS[0];
+export function presetById(id: string, customModes: readonly AiPreset[] = []): AiPreset {
+  return [...AI_PRESETS, ...customModes].find((p) => p.id === id) ?? AI_PRESETS[0];
 }
 
 /**
@@ -99,10 +137,11 @@ export function redactAiText(text: string): string {
     .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "[REDACTED:JWT]");
 }
 
-export function buildAttachedContextText(items: readonly AiContextItem[], strictRedaction: boolean, maxChars = 16_000): {
-  text: string;
-  estimatedTokens: number;
-} {
+export function buildAttachedContextText(
+  items: readonly AiContextItem[],
+  strictRedaction: boolean,
+  maxChars = 16_000,
+): { text: string; estimatedTokens: number } {
   if (items.length === 0) return { text: "", estimatedTokens: 0 };
   const chunks: string[] = [];
   let used = 0;
@@ -126,17 +165,66 @@ export interface AiChatRequest {
   model: string;
   apiKey: string;
   baseUrl?: string;
+  temperature?: number;
+  maxTokens?: number;
   systemPrompt: string;
   messages: Array<{ role: "user" | "assistant"; content: string }>;
 }
 
+export interface AiConnectionTestResult {
+  ok: boolean;
+  message: string;
+  models?: string[];
+}
+
+export async function testAiConnection(
+  input: { provider: AiProvider; apiKey: string; baseUrl?: string; model?: string },
+  fetcher: typeof fetch = fetch,
+): Promise<AiConnectionTestResult> {
+  try {
+    if (input.provider === "ollama") {
+      const base = (input.baseUrl?.trim() || "http://127.0.0.1:11434").replace(/\/$/, "");
+      const res = await fetcher(`${base}/api/tags`, { signal: AbortSignal.timeout(8_000) });
+      if (!res.ok) return { ok: false, message: `Ollama returned HTTP ${res.status}.` };
+      const data = (await res.json()) as { models?: Array<{ name?: string }> };
+      const models = (data.models ?? []).map((m) => m.name ?? "").filter(Boolean);
+      return {
+        ok: true,
+        message: models.length > 0 ? `Connected to Ollama (${models.length} local model(s) found).` : "Connected to Ollama (no models pulled yet).",
+        models,
+      };
+    }
+    if (!input.apiKey.trim()) {
+      return { ok: false, message: "Enter an API key first." };
+    }
+    const reply = await callAiProvider(
+      {
+        provider: input.provider,
+        model: input.model?.trim() || DEFAULT_AI_MODELS[input.provider],
+        apiKey: input.apiKey,
+        baseUrl: input.baseUrl,
+        maxTokens: 20,
+        temperature: 0,
+        systemPrompt: "Reply with the single word OK.",
+        messages: [{ role: "user", content: "Ping" }],
+      },
+      fetcher,
+    );
+    return { ok: true, message: `Connection verified (${reply.slice(0, 40)}).` };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function callAiProvider(request: AiChatRequest, fetcher: typeof fetch = fetch): Promise<string> {
   const model = request.model.trim() || DEFAULT_AI_MODELS[request.provider];
+  const temperature = typeof request.temperature === "number" ? request.temperature : 0.3;
+  const maxTokens = typeof request.maxTokens === "number" ? request.maxTokens : 1500;
   if (request.provider !== "ollama" && request.apiKey.trim() === "") {
-    throw new Error("Paste an API key in Settings → AI Assistant before sending a message.");
+    throw new Error("Paste an API key in Configure before sending a message.");
   }
 
-  if (request.provider === "openai" || request.provider === "openrouter") {
+  if (request.provider === "openai" || request.provider === "openrouter" || request.provider === "custom-openai") {
     const endpoint =
       request.baseUrl?.trim() ||
       (request.provider === "openrouter"
@@ -150,6 +238,8 @@ export async function callAiProvider(request: AiChatRequest, fetcher: typeof fet
       },
       body: JSON.stringify({
         model,
+        temperature,
+        max_tokens: maxTokens,
         messages: [{ role: "system", content: request.systemPrompt }, ...request.messages],
       }),
       signal: AbortSignal.timeout(45_000),
@@ -170,7 +260,8 @@ export async function callAiProvider(request: AiChatRequest, fetcher: typeof fet
       },
       body: JSON.stringify({
         model,
-        max_tokens: 1500,
+        max_tokens: maxTokens,
+        temperature,
         system: request.systemPrompt,
         messages: request.messages,
       }),
@@ -189,6 +280,7 @@ export async function callAiProvider(request: AiChatRequest, fetcher: typeof fet
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: request.systemPrompt }] },
+        generationConfig: { temperature, maxOutputTokens: maxTokens },
         contents: request.messages.map((m) => ({
           role: m.role === "assistant" ? "model" : "user",
           parts: [{ text: m.content }],
@@ -209,6 +301,7 @@ export async function callAiProvider(request: AiChatRequest, fetcher: typeof fet
     body: JSON.stringify({
       model,
       stream: false,
+      options: { temperature, num_predict: maxTokens },
       messages: [{ role: "system", content: request.systemPrompt }, ...request.messages],
     }),
     signal: AbortSignal.timeout(60_000),

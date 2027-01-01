@@ -7,6 +7,7 @@ import { parseSignaturePack } from "../../core/technology/signaturePack.ts";
 import type { Signature } from "../../core/technology/signatures.ts";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import type { TrackerMatch } from "../../core/discovery/parseJsAdvanced.ts";
+import type { AiContextItem } from "../../core/ai/assistant.ts";
 import type { ScanResult } from "../scanBrowser.ts";
 import type { SessionView } from "../session.ts";
 import { buildEvidenceIndex } from "../../core/evidence/index.ts";
@@ -19,9 +20,10 @@ interface TechnologyProps {
   crawl?: CrawlResult | null;
   onOpenCodeFlow?: (query: string) => void;
   onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
+  onSendToAi?: (item: AiContextItem) => void;
 }
 
-export function Technology({ session, result, crawl = null, onOpenCodeFlow, onRefetchResource }: TechnologyProps) {
+export function Technology({ session, result, crawl = null, onOpenCodeFlow, onRefetchResource, onSendToAi }: TechnologyProps) {
   const [extraSignatures, setExtraSignatures] = useState<Signature[]>([]);
   const [packNote, setPackNote] = useState<string | null>(null);
   const [selectedTracker, setSelectedTracker] = useState<TrackerMatch | null>(null);
@@ -120,6 +122,22 @@ export function Technology({ session, result, crawl = null, onOpenCodeFlow, onRe
           />
         </label>
         {packNote ? <span className="panel-note">{packNote}</span> : null}
+        {onSendToAi && matches.length > 0 ? (
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() =>
+              onSendToAi({
+                id: `tech:${session.sessionId}`,
+                kind: "technology",
+                title: `Stack (${matches.length} detected)`,
+                content: `Target: ${session.targetUrl}\nDetected technologies:\n${matches.map((m) => `- ${m.name} (${m.category}): ${(m.evidence ?? []).join(", ")}`).join("\n")}`,
+              })
+            }
+          >
+            Send Stack to AI
+          </button>
+        ) : null}
       </div>
 
       {!hasData ? (

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 
+import type { AiContextItem } from "../../core/ai/assistant.ts";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import {
   exportEndpointsBruno,
@@ -18,6 +19,7 @@ interface EndpointsProps {
   crawl: CrawlResult | null;
   scanning?: boolean;
   onOpenCodeFlow?: (query: string) => void;
+  onSendToAi?: (item: AiContextItem) => void;
 }
 
 type KindFilter = "all" | "api" | "graphql" | "form" | "websocket";
@@ -47,7 +49,7 @@ function prefixOf(raw: string): string {
   }
 }
 
-export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: EndpointsProps) {
+export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow, onSendToAi }: EndpointsProps) {
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
   const [groupByPrefix, setGroupByPrefix] = useState(false);
@@ -291,10 +293,27 @@ export function Endpoints({ session, crawl, scanning = false, onOpenCodeFlow }: 
                                       <button
                                         type="button"
                                         className="button button-secondary"
-                                        style={{ marginBottom: "0.4rem" }}
+                                        style={{ marginBottom: "0.4rem", marginRight: "0.35rem" }}
                                         onClick={() => onOpenCodeFlow(f.split("/").pop() ?? f)}
                                       >
                                         Trace in Code Flow →
+                                      </button>
+                                    ) : null}
+                                    {onSendToAi ? (
+                                      <button
+                                        type="button"
+                                        className="button button-secondary"
+                                        style={{ marginBottom: "0.4rem" }}
+                                        onClick={() =>
+                                          onSendToAi({
+                                            id: `sourcemap:${f}`,
+                                            kind: "source",
+                                            title: `Source map ${f.split("/").pop() ?? f}`,
+                                            content: `File: ${f}\nSource map: ${sm.mapUrl}\n\n${snippet.content.slice(0, 3500)}`,
+                                          })
+                                        }
+                                      >
+                                        Send to AI
                                       </button>
                                     ) : null}
                                     <pre className="code-preview">{snippet.content.slice(0, 4000)}</pre>

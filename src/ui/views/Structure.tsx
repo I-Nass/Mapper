@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import type { AiContextItem } from "../../core/ai/assistant.ts";
 import type { CrawlResult } from "../../core/discovery/crawler.ts";
 import { isInternalNoiseRoute } from "../../core/discovery/modes.ts";
 import { traceCodeFlow } from "../../core/analysis/codeFlow.ts";
@@ -40,6 +41,7 @@ interface StructureProps {
   codeFlowRequest?: { query: string; nonce: number } | null;
   onRoleSubscan?: (profile: RoleScanProfile, reuseAuthentication: boolean) => void;
   onRefetchResource?: (url: string, maxResponseBytes: number) => Promise<unknown>;
+  onSendToAi?: (item: AiContextItem) => void;
   sessions?: SessionView[];
 }
 
@@ -94,7 +96,7 @@ function SearchChip({
   );
 }
 
-export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest = null, onRoleSubscan, onRefetchResource, sessions = [] }: StructureProps) {
+export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest = null, onRoleSubscan, onRefetchResource, onSendToAi, sessions = [] }: StructureProps) {
   const savedStructure = readSavedView(`structure:${session?.sessionId ?? "global"}`, { view: "tree" as const, selected: null as string | null, hideAssets: false, hideInternals: true, flowFilter: "", flowDepth: 1, flowFocusId: null as string | null, flowDirection: "both" as const, flowMode: "javascript" as const, flowGroup: "none" as const, flowResourceFilter: "all", flowSelectedResource: null as string | null, compareSessionId: "", groupBy: "hierarchy" as const, search: EMPTY_SEARCH });
   const [view, setView] = useState<"tree" | "graph" | "3d" | "origins" | "codeflow" | "architecture">(savedStructure.view);
   const [groupBy, setGroupBy] = useState<"hierarchy" | "confidence" | "source">(savedStructure.groupBy);
@@ -965,6 +967,33 @@ export function Structure({ session, crawl, scanning, onSelect, codeFlowRequest 
                                 {fn.inputSinkCandidates.map((candidate, index) => <li key={`${candidate.source}:${candidate.sink}:${index}`}><strong>{candidate.source}</strong> <code>{candidate.sourceUrl ?? fn.sourceUrl}</code> (line {candidate.sourceLine}) → <strong>{candidate.sink}</strong> <code>{candidate.sinkUrl ?? fn.sourceUrl}</code> (line {candidate.sinkLine}) <span className="kind-badge">{candidate.confidence ?? "heuristic"}</span>{candidate.path?.length && candidate.path[0] !== "same function" ? <span className="panel-note">Call path: {candidate.path.join(" → ")}. Argument/value flow is not proven.</span> : null}</li>)}
                               </ul>
                             </details>
+                          ) : null}
+                          {onSendToAi ? (
+                            <button
+                              type="button"
+                              className="button button-compact button-secondary"
+                              style={{ marginTop: "0.35rem" }}
+                              onClick={() =>
+                                onSendToAi({
+                                  id: `codeflow:${fn.id}`,
+                                  kind: "codeflow",
+                                  title: `Function ${fn.name}()`,
+                                  content: [
+                                    `Function: ${fn.name}() at ${fn.sourceUrl}:${fn.line}`,
+                                    fn.behaviors.length > 0 ? `Behaviors: ${fn.behaviors.join(", ")}` : "",
+                                    fn.calls.length > 0 ? `Calls: ${fn.calls.join(", ")}` : "",
+                                    fn.calledBy.length > 0 ? `Called by: ${fn.calledBy.join(", ")}` : "",
+                                    fn.writes.length > 0 ? `Writes: ${fn.writes.join(", ")}` : "",
+                                    fn.reads.length > 0 ? `Reads: ${fn.reads.join(", ")}` : "",
+                                    `Preview: ${fn.preview}`,
+                                  ]
+                                    .filter(Boolean)
+                                    .join("\n"),
+                                })
+                              }
+                            >
+                              Send to AI
+                            </button>
                           ) : null}
                         </article>
                       ))}

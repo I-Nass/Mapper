@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   whiteboxCorrelate: (payload) => ipcRenderer.invoke("mapper:whitebox-correlate", payload),
   selectDirectory: () => ipcRenderer.invoke("mapper:select-directory"),
   aiChat: (payload) => ipcRenderer.invoke("mapper:ai-chat", payload),
+  aiTest: (payload) => ipcRenderer.invoke("mapper:ai-test", payload),
   aiSaveKey: (payload) => ipcRenderer.invoke("mapper:ai-save-key", payload),
   aiLoadKey: (provider) => ipcRenderer.invoke("mapper:ai-load-key", provider),
   aiClearKey: (provider) => ipcRenderer.invoke("mapper:ai-clear-key", provider),

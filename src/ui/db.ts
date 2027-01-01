@@ -12,6 +12,7 @@ import sql0009 from "../core/db/migrations/0009_evidence_annotations.sql?raw";
 import sql0010 from "../core/db/migrations/0010_form_behavior.sql?raw";
 import sql0011 from "../core/db/migrations/0011_scan_inventories.sql?raw";
 import sql0012 from "../core/db/migrations/0012_scan_kind.sql?raw";
+import sql0013 from "../core/db/migrations/0013_ai_vault_and_modes.sql?raw";
 
 const MIGRATIONS: readonly { version: number; name: string; sql: string }[] = [
   { version: 1, name: "0001_initial", sql: sql0001 },
@@ -26,6 +27,7 @@ const MIGRATIONS: readonly { version: number; name: string; sql: string }[] = [
   { version: 10, name: "0010_form_behavior", sql: sql0010 },
   { version: 11, name: "0011_scan_inventories", sql: sql0011 },
   { version: 12, name: "0012_scan_kind", sql: sql0012 },
+  { version: 13, name: "0013_ai_vault_and_modes", sql: sql0013 },
 ];
 
 let databasePromise: Promise<Database> | null = null;

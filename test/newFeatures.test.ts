@@ -1083,3 +1083,46 @@ test("callAiProvider routes OpenAI and Ollama payloads cleanly with mock fetch",
   );
   assert.equal(ollamaReply, "Offline Ollama reply");
 });
+
+import {
+  deleteCustomAiMode,
+  deleteEncryptedAiKey,
+  listCustomAiModes,
+  loadEncryptedAiKey,
+  saveCustomAiMode,
+  saveEncryptedAiKey,
+} from "../src/core/db/aiRepository.ts";
+import { testAiConnection } from "../src/core/ai/assistant.ts";
+
+test("migration 0013 supports custom AI modes, beginner mentor preset, and encrypted DB API keys", async () => {
+  assert.ok(AI_PRESETS.some((p) => p.id === "beginner-mentor"), "beginner mentor preset should exist");
+  assert.ok(AI_PRESETS.length >= 6);
+
+  const ollamaCheck = await testAiConnection(
+    { provider: "ollama", apiKey: "" },
+    async () => new Response(JSON.stringify({ models: [{ name: "llama3.1:latest" }] }), { status: 200 }),
+  );
+  assert.equal(ollamaCheck.ok, true);
+  assert.deepEqual(ollamaCheck.models, ["llama3.1:latest"]);
+
+  const opened = await openDatabase();
+  try {
+    await saveCustomAiMode(opened.db, {
+      name: "Bug Bounty Triage",
+      systemPrompt: "Focus on high-impact defensive verification steps.",
+      quickPrompt: "Triage top leads.",
+    });
+    const modes = await listCustomAiModes(opened.db);
+    assert.ok(modes.some((m) => m.name === "Bug Bounty Triage"));
+    await deleteCustomAiMode(opened.db, "Bug Bounty Triage");
+    assert.equal((await listCustomAiModes(opened.db)).some((m) => m.name === "Bug Bounty Triage"), false);
+
+    await saveEncryptedAiKey(opened.db, "openai", "sk-secret-vault-test-1234", "vault-pass-abc");
+    const decrypted = await loadEncryptedAiKey(opened.db, "openai", "vault-pass-abc");
+    assert.equal(decrypted, "sk-secret-vault-test-1234");
+    await deleteEncryptedAiKey(opened.db, "openai");
+    assert.equal(await loadEncryptedAiKey(opened.db, "openai", "vault-pass-abc"), null);
+  } finally {
+    await opened.db.close();
+  }
+});
