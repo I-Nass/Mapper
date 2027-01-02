@@ -10,12 +10,15 @@
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell } from "electron";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: "mapper-clone", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  {
+    scheme: "mapper-clone",
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, bypassCSP: true },
+  },
 ]);
 
 /** Temporary offline clone directories keyed by cloneId. Offloaded on session end / quit. */
@@ -31,9 +34,11 @@ function mimeForExt(ext) {
     case ".jpeg": return "image/jpeg";
     case ".webp": return "image/webp";
     case ".gif": return "image/gif";
+    case ".ico": return "image/x-icon";
     case ".woff2": return "font/woff2";
     case ".woff": return "font/woff";
     case ".ttf": return "font/ttf";
+    case ".otf": return "font/otf";
     case ".json": return "application/json; charset=utf-8";
     default: return "application/octet-stream";
   }
@@ -457,8 +462,163 @@ ipcMain.handle("mapper:select-ssh-key", async () => {
   return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
 });
 
+function runCliStdin(script, payload) {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawnCore(script, [], ["pipe", "pipe", "pipe"]);
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        reject(new Error(stderr.trim() || `Mapper process exited with code ${code}.`));
+        return;
+      }
+      try {
+        resolvePromise(JSON.parse(stdout));
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+    child.stdin.write(JSON.stringify(payload ?? {}));
+    child.stdin.end();
+  });
+}
+
+function isLocalOrPrivateHost(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".local") || h.endsWith(".localhost") || h === "::1") return true;
+  if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^0\./.test(h)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(h)) return true;
+  return false;
+}
+
+/**
+ * Render up to 6 prioritized routes using Electron's built-in Chromium in a
+ * hidden, ephemeral, read-only (GET-only) BrowserWindow so SPAs (React/Next/Vite)
+ * capture hydrated DOM + CSS-in-JS styles even when Playwright is not installed.
+ */
+async function renderPagesWithElectron(payload) {
+  const rendered = {};
+  if (!payload || typeof payload.startUrl !== "string") return rendered;
+  let origin;
+  let startHost;
+  try {
+    const parsed = new URL(payload.startUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return rendered;
+    origin = parsed.origin;
+    startHost = parsed.hostname;
+  } catch {
+    return rendered;
+  }
+  if (!payload.localScope && isLocalOrPrivateHost(startHost)) return rendered;
+
+  const normalize = (r) => {
+    try { return new URL(r, origin).pathname || "/"; } catch { return "/"; }
+  };
+  const candidates = [];
+  const pushRoute = (r) => {
+    const norm = normalize(r);
+    if (!candidates.includes(norm)) candidates.push(norm);
+  };
+  pushRoute(payload.targetRoute || "/");
+  pushRoute("/");
+  for (const r of Array.isArray(payload.routes) ? payload.routes : []) {
+    if (candidates.length >= 6) break;
+    if (/\.(?:js|css|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|otf|map|json|xml)$/i.test(String(r))) continue;
+    pushRoute(String(r));
+  }
+
+  const partition = `mapper-clone-render-${Date.now()}`;
+  const ses = session.fromPartition(partition, { cache: false });
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    // Enforce strictly read-only GET requests during clone rendering.
+    if (details.method && details.method.toUpperCase() !== "GET" && details.method.toUpperCase() !== "HEAD") {
+      callback({ cancel: true });
+      return;
+    }
+    try {
+      const reqUrl = new URL(details.url);
+      if (!payload.localScope && isLocalOrPrivateHost(reqUrl.hostname)) {
+        callback({ cancel: true });
+        return;
+      }
+    } catch {
+      // ignore non-http URLs like data:/blob:
+    }
+    callback({});
+  });
+
+  const win = new BrowserWindow({
+    show: false,
+    width: 1280,
+    height: 800,
+    webPreferences: {
+      partition,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      javascript: true,
+      images: false,
+    },
+  });
+
+  try {
+    for (const routePath of candidates) {
+      const target = new URL(routePath, origin).toString();
+      try {
+        await Promise.race([
+          win.loadURL(target),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 8000)),
+        ]);
+        // Give SPA frameworks a brief settle window to finish hydrating & injecting CSSOM rules.
+        await new Promise((r) => setTimeout(r, 900));
+        const html = await win.webContents.executeJavaScript(`(() => {
+          try {
+            let extraCss = "";
+            for (const sheet of Array.from(document.styleSheets || [])) {
+              try {
+                if (!sheet.href && sheet.cssRules) {
+                  for (const rule of Array.from(sheet.cssRules)) extraCss += rule.cssText + "\\n";
+                }
+              } catch (_) {}
+            }
+            if (extraCss.trim()) {
+              const existing = document.querySelector('style[data-mapper-cssom="1"]');
+              if (existing) existing.remove();
+              const st = document.createElement('style');
+              st.setAttribute('data-mapper-cssom', '1');
+              st.textContent = extraCss;
+              document.head && document.head.appendChild(st);
+            }
+          } catch (_) {}
+          return "<!doctype html>\\n" + document.documentElement.outerHTML;
+        })()`);
+        if (typeof html === "string" && html.trim().length > 0) {
+          rendered[routePath] = html;
+        }
+      } catch {
+        // Fall back to Playwright / secureFetch for this route.
+      }
+    }
+  } finally {
+    try { win.destroy(); } catch { /* ignore */ }
+    try { await ses.clearStorageData(); } catch { /* ignore */ }
+  }
+  return rendered;
+}
+
 ipcMain.handle("mapper:clone-site", async (_event, payload) => {
-  const manifest = await runCli(coreScript("visual", "cloneSiteCli.ts"), payload);
+  const preRenderedPages = await renderPagesWithElectron(payload ?? {}).catch(() => ({}));
+  const enriched = {
+    ...(payload ?? {}),
+    preRenderedPages: {
+      ...(payload?.preRenderedPages ?? {}),
+      ...preRenderedPages,
+    },
+  };
+  const manifest = await runCliStdin(coreScript("visual", "cloneSiteCli.ts"), enriched);
   if (manifest && manifest.cloneId && manifest.tempDir) {
     activeCloneDirs.set(manifest.cloneId, manifest.tempDir);
   }
@@ -487,18 +647,37 @@ app.whenReady().then(() => {
       const cloneId = u.hostname;
       const baseDir = activeCloneDirs.get(cloneId);
       if (!baseDir) return new Response("Offline clone expired or offloaded.", { status: 404 });
-      const rel = decodeURIComponent(u.pathname || "/").replace(/^\/+/, "");
-      let candidate = rel ? resolve(baseDir, rel) : resolve(baseDir, "index.html");
-      if (!candidate.startsWith(resolve(baseDir))) {
+      const resolvedBase = resolve(baseDir);
+      const rawRel = decodeURIComponent(u.pathname || "/").replace(/^\/+/, "").replace(/\/+$/, "");
+
+      const isInsideBase = (p) => p === resolvedBase || p.startsWith(resolvedBase + sep);
+
+      let candidate;
+      if (!rawRel) {
+        candidate = resolve(resolvedBase, "index.html");
+      } else if (rawRel.startsWith("_assets/")) {
+        candidate = resolve(resolvedBase, rawRel);
+      } else {
+        // Try exact path first, then sanitized route directory index.html (matches siteClone.ts).
+        const direct = resolve(resolvedBase, rawRel);
+        if (isInsideBase(direct) && existsSync(direct) && !statSync(direct).isDirectory()) {
+          candidate = direct;
+        } else {
+          const sanitizedSegs = rawRel.split("/").map((seg) => seg.replace(/[^a-zA-Z0-9._-]/g, "_"));
+          candidate = resolve(resolvedBase, ...sanitizedSegs, "index.html");
+        }
+      }
+
+      if (!isInsideBase(candidate)) {
         return new Response("Forbidden path.", { status: 403 });
       }
-      if (!existsSync(candidate) || !extname(candidate)) {
-        const asIndex = resolve(baseDir, rel, "index.html");
-        if (asIndex.startsWith(resolve(baseDir)) && existsSync(asIndex)) {
+      if (existsSync(candidate) && statSync(candidate).isDirectory()) {
+        const asIndex = resolve(candidate, "index.html");
+        if (isInsideBase(asIndex) && existsSync(asIndex)) {
           candidate = asIndex;
         }
       }
-      if (!existsSync(candidate)) {
+      if (!existsSync(candidate) || statSync(candidate).isDirectory()) {
         return new Response("Route or asset not present in temporary offline clone.", { status: 404 });
       }
       const data = readFileSync(candidate);

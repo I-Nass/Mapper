@@ -119,6 +119,7 @@ const INSPECTOR_BRIDGE_SCRIPT = `<script>
     if (activeOutline) { activeOutline.style.outline = ''; }
     el.style.outline = '2px solid #2563eb';
     activeOutline = el;
+    var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
     try {
       window.parent.postMessage({
         type: 'mapper:offline-inspect',
@@ -126,7 +127,8 @@ const INSPECTOR_BRIDGE_SCRIPT = `<script>
         id: el.id || '',
         className: typeof el.className === 'string' ? el.className : '',
         text: (el.innerText || '').trim().slice(0, 160),
-        html: (el.outerHTML || '').slice(0, 600)
+        html: (el.outerHTML || '').slice(0, 600),
+        styles: cs ? ('display:' + cs.display + '; color:' + cs.color + '; bg:' + cs.backgroundColor + '; font:' + cs.fontSize + ' ' + cs.fontFamily) : ''
       }, '*');
     } catch (_) {}
   }, true);
@@ -145,10 +147,24 @@ export function buildOfflineSandboxHtml(input: {
   css: string;
   enableInspector?: boolean;
 }): string {
-  // Strip executable script tags from the captured page so offline clone is deterministic and safe.
+  // Strip executable script tags, CSP metas, <base> tags, and broken external stylesheet links
+  // (captured CSS is inlined below so the srcDoc frame stays 100% offline).
   let cleaned = input.html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, "");
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, "")
+    .replace(/<base\b[^>]*>/gi, "")
+    .replace(/<link\b[^>]*rel\s*=\s*["'][^"']*stylesheet[^"']*["'][^>]*>/gi, "");
+
+  // Detect empty SPA shell (e.g. <div id="root"></div>) so the analyst sees an explanation instead of a blank white frame.
+  const visibleText = cleaned
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const isEmptySpa = /id\s*=\s*["'](?:root|app|__next|__nuxt)["']/i.test(cleaned) && visibleText.length < 40;
+  const spaNotice = isEmptySpa
+    ? `<div style="font-family:system-ui,sans-serif;padding:16px 20px;margin:16px;border:1px solid #d9822b;border-radius:8px;background:#fff4e5;color:#7a4a12;"><strong>Client-rendered SPA shell detected</strong><p style="margin:6px 0 0;font-size:14px;">The raw HTML response for <code>${input.baseUrl.replace(/[<>&"]/g, "")}</code> only contains an empty mount container. Click <strong>Clone Full Site (Temp)</strong> above to render hydrated pages offline with Chromium.</p></div>`
+    : "";
 
   const styleBlock = `<style data-mapper-offline="1">\n${input.css}\n</style>`;
   const inspectorBlock = input.enableInspector !== false ? INSPECTOR_BRIDGE_SCRIPT : "";
@@ -157,6 +173,14 @@ export function buildOfflineSandboxHtml(input: {
     cleaned = cleaned.replace(/<\/head>/i, `${styleBlock}\n</head>`);
   } else {
     cleaned = `<!doctype html><html><head><meta charset="utf-8"><title>${input.title}</title>${styleBlock}</head><body>${cleaned}</body></html>`;
+  }
+
+  if (spaNotice) {
+    if (/<body\b[^>]*>/i.test(cleaned)) {
+      cleaned = cleaned.replace(/<body\b[^>]*>/i, (m) => `${m}\n${spaNotice}`);
+    } else {
+      cleaned = spaNotice + cleaned;
+    }
   }
 
   if (/<\/body>/i.test(cleaned)) {

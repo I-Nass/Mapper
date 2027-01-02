@@ -151,9 +151,73 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
       });
     }
 
+    if (/\/wp-json\/wp\/v2\/users\b/i.test(resource.url)) {
+      addUnique(findings, {
+        category: "config-disclosure",
+        severity: "medium",
+        title: "WordPress REST users endpoint referenced",
+        detail: "The /wp-json/wp/v2/users endpoint was observed. Verify whether unauthenticated user enumeration is restricted.",
+        evidence: resource.url,
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: null,
+        column: null,
+      });
+    }
+
+    if (/\/wp-content\/debug\.log(?:[?#]|$)/i.test(resource.url)) {
+      addUnique(findings, {
+        category: "config-disclosure",
+        severity: "high",
+        title: "WordPress debug.log reference observed",
+        detail: "A reference to wp-content/debug.log was observed; publicly readable debug logs can expose stack traces and secrets.",
+        evidence: resource.url,
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: null,
+        column: null,
+      });
+    }
+
     const body = input.bodies.get(resource.url);
     if (body === undefined) {
       continue;
+    }
+
+    const wpGenerator = /<meta\b[^>]*name\s*=\s*["']generator["'][^>]*content\s*=\s*["'](WordPress\s+[0-9][^"']*)["'][^>]*>/i.exec(body);
+    if (wpGenerator !== null) {
+      const loc = lineAndColumn(body, wpGenerator.index);
+      addUnique(findings, {
+        category: "config-disclosure",
+        severity: "info",
+        title: "WordPress version disclosed in generator meta tag",
+        detail: "The HTML generator meta tag exposes the exact WordPress version.",
+        evidence: wpGenerator[1],
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: loc.line,
+        column: loc.column,
+      });
+    }
+
+    const wpPingback = /<link\b[^>]*rel\s*=\s*["']pingback["'][^>]*href\s*=\s*["']([^"']*xmlrpc\.php[^"']*)["'][^>]*>/i.exec(body);
+    if (wpPingback !== null) {
+      const loc = lineAndColumn(body, wpPingback.index);
+      addUnique(findings, {
+        category: "config-disclosure",
+        severity: "low",
+        title: "WordPress XML-RPC pingback link advertised",
+        detail: "HTML advertises an xmlrpc.php pingback endpoint. Disable XML-RPC if unused to reduce brute-force and pingback abuse surface.",
+        evidence: wpPingback[1],
+        redacted: false,
+        reveal: null,
+        sourceUrl: resource.url,
+        line: loc.line,
+        column: loc.column,
+      });
     }
 
     const sourceMap = /\/\/[#@]\s*sourceMappingURL=(\S+)/i.exec(body);
@@ -551,6 +615,19 @@ export function analyseExposure(input: ExposureInput): Disclosure[] {
         title: "Wildcard CORS header",
         detail: "Access-Control-Allow-Origin is set to '*', allowing any origin to read responses.",
         evidence: `access-control-allow-origin: ${corsOrigin}`,
+        redacted: false,
+        reveal: null,
+      });
+    }
+
+    const xPingback = lowerHeaders["x-pingback"];
+    if (xPingback !== undefined && xPingback.trim() !== "") {
+      addUnique(findings, {
+        category: "security-header",
+        severity: "low",
+        title: "WordPress XML-RPC X-Pingback header exposed",
+        detail: "The X-Pingback header advertises xmlrpc.php; disable XML-RPC pingbacks if not required.",
+        evidence: `x-pingback: ${xPingback.slice(0, 140)}`,
         redacted: false,
         reveal: null,
       });

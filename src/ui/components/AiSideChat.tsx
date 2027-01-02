@@ -471,18 +471,62 @@ export function AiSideChat({
         </div>
       ) : panelView === "modes" ? (
         <div className="ai-panel-scroll">
-          <strong>Built-in &amp; Custom Modes</strong>
-          <p className="panel-note">
-            Pick a built-in mode (including <strong>Web Security Mentor</strong> for learners) or create custom modes saved locally in PGlite.
+          <div className="visual-pane-header" style={{ marginBottom: 0 }}>
+            <strong>Built-in &amp; Custom Modes ({allPresets.length})</strong>
+          </div>
+          <p className="panel-note" style={{ margin: "0 0 0.25rem" }}>
+            Pick a built-in mode (including <strong>Web Security Mentor</strong> for learners) or expand below to create custom modes saved locally in PGlite.
           </p>
-          <ul className="result-list">
+
+          <details className="advanced-section" style={{ marginTop: "0.2rem", marginBottom: "0.45rem" }}>
+            <summary>+ Create Custom Mode</summary>
+            <div className="field" style={{ marginTop: "0.6rem" }}>
+              <label htmlFor="custom-mode-name">Mode name</label>
+              <input
+                id="custom-mode-name"
+                type="text"
+                placeholder="e.g. Bug Bounty Scope Reviewer"
+                value={newModeName}
+                onChange={(e) => setNewModeName(e.target.value)}
+              />
+            </div>
+            <div className="field" style={{ marginTop: "0.6rem" }}>
+              <label htmlFor="custom-mode-sys">System prompt</label>
+              <textarea
+                id="custom-mode-sys"
+                rows={3}
+                placeholder="Describe the assistant's focus, tone, and defensive output format…"
+                value={newModeSystem}
+                onChange={(e) => setNewModeSystem(e.target.value)}
+              />
+            </div>
+            <div className="field" style={{ marginTop: "0.6rem" }}>
+              <label htmlFor="custom-mode-quick">Quick-run prompt (optional)</label>
+              <input
+                id="custom-mode-quick"
+                type="text"
+                placeholder="One-click starter prompt for this mode…"
+                value={newModeQuick}
+                onChange={(e) => setNewModeQuick(e.target.value)}
+              />
+            </div>
+            <button type="button" className="button button-primary" style={{ marginTop: "0.65rem" }} onClick={() => void handleCreateCustomMode()}>
+              Save custom mode
+            </button>
+          </details>
+          {modeNote ? <p className="panel-note" role="status" style={{ margin: "0 0 0.35rem" }}>{modeNote}</p> : null}
+
+          <ul className="ai-modes-list">
             {allPresets.map((p) => (
-              <li key={p.id} className="resource-row">
-                <span>
-                  <strong>{p.label}</strong>
-                  <p className="panel-note" style={{ margin: "0.2rem 0 0" }}>{p.quickPrompt}</p>
-                </span>
-                <div style={{ display: "flex", gap: "0.3rem" }}>
+              <li key={p.id} className={`ai-mode-card ${presetId === p.id ? "ai-mode-card-active" : ""}`}>
+                <div className="ai-mode-card-body">
+                  <div className="ai-mode-card-head">
+                    <strong>{p.label}</strong>
+                    {p.custom ? <span className="kind-badge">Custom</span> : null}
+                  </div>
+                  <p className="panel-note" style={{ margin: "0.2rem 0 0", fontSize: "0.8rem" }}>{p.quickPrompt}</p>
+                </div>
+                <div style={{ display: "flex", gap: "0.3rem", flexShrink: 0 }}>
                   <button
                     type="button"
                     className={`button button-compact ${presetId === p.id ? "button-primary" : "button-secondary"}`}
@@ -506,38 +550,6 @@ export function AiSideChat({
               </li>
             ))}
           </ul>
-
-          <fieldset className="field auth-field" style={{ marginTop: "0.85rem" }}>
-            <legend>Create Custom Mode</legend>
-            <label htmlFor="custom-mode-name">Mode name</label>
-            <input
-              id="custom-mode-name"
-              type="text"
-              placeholder="e.g. Bug Bounty Scope Reviewer"
-              value={newModeName}
-              onChange={(e) => setNewModeName(e.target.value)}
-            />
-            <label htmlFor="custom-mode-sys">System prompt</label>
-            <textarea
-              id="custom-mode-sys"
-              rows={3}
-              placeholder="Describe the assistant's focus, tone, and defensive output format…"
-              value={newModeSystem}
-              onChange={(e) => setNewModeSystem(e.target.value)}
-            />
-            <label htmlFor="custom-mode-quick">Quick-run prompt (optional)</label>
-            <input
-              id="custom-mode-quick"
-              type="text"
-              placeholder="One-click starter prompt for this mode…"
-              value={newModeQuick}
-              onChange={(e) => setNewModeQuick(e.target.value)}
-            />
-            <button type="button" className="button button-primary" style={{ marginTop: "0.5rem" }} onClick={() => void handleCreateCustomMode()}>
-              Save custom mode
-            </button>
-            {modeNote ? <p className="panel-note" role="status">{modeNote}</p> : null}
-          </fieldset>
         </div>
       ) : (
         <>

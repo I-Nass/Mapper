@@ -1,12 +1,25 @@
 /**
  * CLI entrypoint spawned by Electron main process to build a temporary
  * multi-page offline sandbox clone in os.tmpdir().
+ *
+ * Accepts JSON input via argv[2] or stdin (preferred for large pre-rendered payloads).
  */
 
 import { cloneSiteToTempDir, type SiteCloneRequest } from "./siteClone.ts";
 
-const raw = process.argv[2];
-if (typeof raw !== "string" || raw.length === 0) {
+async function readInput(): Promise<string> {
+  if (typeof process.argv[2] === "string" && process.argv[2].length > 0) {
+    return process.argv[2];
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8").trim();
+}
+
+const raw = await readInput();
+if (raw.length === 0) {
   process.stderr.write("Missing site clone input.\n");
   process.exit(2);
 }

@@ -92,5 +92,24 @@ export function detectTechnologies(
     }
   }
 
+  // Passive WordPress theme & plugin inventory from observed /wp-content/ paths.
+  const wpSource = `${html}\n${(input.resources ?? []).map((r) => r.url).join("\n")}`;
+  if (/\/wp-content\/(?:themes|plugins)\//i.test(wpSource)) {
+    const wpAssetRe = /\/wp-content\/(themes|plugins)\/([a-z0-9._-]+)\/[^"'\s<>)?]*(?:\?[^"'\s<>)]*?\bver=([0-9][0-9a-z._-]*))?/gi;
+    const seenWp = new Set<string>();
+    for (const match of wpSource.matchAll(wpAssetRe)) {
+      const kind = (match[1] ?? "").toLowerCase();
+      const slug = match[2] ?? "";
+      const ver = match[3] ?? null;
+      if (!slug || seenWp.size >= 40) continue;
+      const key = `${kind}:${slug.toLowerCase()}`;
+      if (seenWp.has(key) && !ver) continue;
+      seenWp.add(key);
+      const label = kind === "themes" ? `WordPress Theme: ${slug}` : `WordPress Plugin: ${slug}`;
+      const ev = ver ? `/wp-content/${kind}/${slug}/ (ver ${ver})` : `/wp-content/${kind}/${slug}/`;
+      add(label, "integration", "observed", ev);
+    }
+  }
+
   return [...found.values()].sort((left, right) => left.name.localeCompare(right.name));
 }

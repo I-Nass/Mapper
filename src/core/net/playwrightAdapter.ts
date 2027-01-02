@@ -150,6 +150,12 @@ export async function renderGuarded(
       }
     }
     const response = await page.goto(url, { waitUntil: "domcontentloaded" });
+    if (typeof page.waitForLoadState === "function") {
+      await Promise.race([
+        page.waitForLoadState("networkidle").catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+      ]);
+    }
     const html = await page.content();
     const screenshotBase64 = options.screenshot === true
       ? (await page.screenshot({ fullPage: true })).toString("base64")

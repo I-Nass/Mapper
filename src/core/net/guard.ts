@@ -378,6 +378,7 @@ interface RawResponse {
   status: number;
   headers: IncomingHttpHeaders;
   body: string;
+  bodyBuffer: Buffer;
   location: string | null;
 }
 
@@ -448,10 +449,12 @@ function sendOnce(targetUrl: string, check: GuardCheck, options: ResolvedGuardOp
           const location = typeof response.headers.location === "string"
             ? new URL(response.headers.location, targetUrl).toString()
             : null;
+          const raw = Buffer.concat(chunks);
           resolve({
             status: response.statusCode ?? 0,
             headers: response.headers,
-            body: Buffer.concat(chunks).toString("utf8"),
+            body: raw.toString("utf8"),
+            bodyBuffer: raw,
             location,
           });
         });
@@ -485,6 +488,8 @@ export interface SecureFetchResult {
   status: number;
   headers: IncomingHttpHeaders;
   body: string;
+  /** Raw unmodified bytes for binary assets (images, fonts, etc.). */
+  bodyBuffer?: Buffer;
   /** Each redirect target, in order. */
   redirects: string[];
   /** The scope record of every hop. Keep these with the session evidence. */
@@ -524,6 +529,7 @@ export async function secureFetch(rawUrl: string, options: GuardOptions = {}): P
       status: response.status,
       headers: response.headers,
       body: response.body,
+      bodyBuffer: response.bodyBuffer,
       redirects,
       checks,
     };
