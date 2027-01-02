@@ -169,7 +169,7 @@ further, in-depth action. Mapper itself runs no active scan.
 
 ## Status
 
-Version 0.5.1 with unreleased working-tree improvements. The interface ships the Overview, New scan, Structure, Visual,
+Version 0.6.2. The interface ships the Overview, New scan, Structure, Visual,
 Resources, Endpoints, Technology, Design, Findings, Scan History, Reports and Help
 views, with an embedded PGlite database for stored sessions, finding triage,
 snapshots and comparisons. Structure supports linked role-focused child scans,
@@ -178,3 +178,7 @@ visual evidence separation clarify partial and reconstructed results. Playwright
 that it is not installed and the deep mode skips its browser render. See
 [MAPPER_SPECIFICATION.md](MAPPER_SPECIFICATION.md) for current behavior and the historical phase plan and
 [docs/release-notes.md](docs/release-notes.md) for what shipped.
+
+## License
+
+Released under the [MIT License](LICENSE). Use Mapper only on systems, domains, and hosts you own or have explicit written authorization to assess.
