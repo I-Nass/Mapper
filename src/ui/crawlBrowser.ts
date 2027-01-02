@@ -57,6 +57,7 @@ export interface CrawlRunOptions {
   userAgent?: string;
   clientProfile?: import("../core/net/clientProfiles.ts").ClientProfileId;
   includeRobotsAndSitemap?: boolean;
+  adaptToHosting?: boolean;
   includePaths?: string[];
   excludePaths?: string[];
   maxJsBytes?: number;
@@ -84,6 +85,7 @@ export interface CrawlChoice {
   userAgent?: string;
   clientProfile?: import("../core/net/clientProfiles.ts").ClientProfileId;
   includeRobotsAndSitemap?: boolean;
+  adaptToHosting?: boolean;
   includePaths?: string[];
   excludePaths?: string[];
   maxJsBytes?: number;
@@ -676,6 +678,7 @@ export async function runCrawl(startUrl: string, options: CrawlRunOptions): Prom
     userAgent: options.userAgent,
     clientProfile: options.clientProfile,
     includeRobotsAndSitemap: options.includeRobotsAndSitemap,
+    adaptToHosting: options.adaptToHosting,
     includePaths: options.includePaths,
     excludePaths: options.excludePaths,
     loginFlow: options.loginFlow,

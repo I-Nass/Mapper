@@ -43,6 +43,14 @@ import { parseOpenApiSpec } from "./parseOpenApi.ts";
 import { extractSsrState, type SsrStateBlob } from "./parseSsrState.ts";
 import { extractServiceWorkerRegistrations, type ServiceWorkerRegistrationEvidence } from "./serviceWorkers.ts";
 import { parseCookieAttributes, type ClientHintObservation, type CookieAttributeObservation } from "./observations.ts";
+import {
+  detectBotChallenge,
+  detectHostingProfile,
+  parseRetryAfterMs,
+  shouldSkipHostingPath,
+  type HostingProfile,
+  type HostingProfileSummary,
+} from "./hostingProfile.ts";
 import { getClientProfile, type ClientProfileId } from "../net/clientProfiles.ts";
 import { DEFAULT_MODE, isPathInScope, resolveCrawlMode, selectRouteCandidates, type DiscoveryMode } from "./modes.ts";
 import { canonicalizeUrl } from "./url.ts";
@@ -64,6 +72,7 @@ export interface CrawlProgress {
   currentUrl: string;
   routesFound: number;
   resourcesFound: number;
+  hostingProfileLabel?: string;
 }
 
 export interface CaptureCoverage {
@@ -160,6 +169,8 @@ export interface CrawlOptions {
   maxJsBytes?: number;
   /** Optional list of known URLs or paths to seed the read-only crawl queue. */
   seedUrls?: string[];
+  /** Auto-adapt pacing and path skipping to detected hosting/edge platform (Cloudflare/Vercel/Netlify/etc.). Default true. */
+  adaptToHosting?: boolean;
 }
 
 export interface CrawlAnomaly {
@@ -238,6 +249,10 @@ export interface CrawlResult {
   tls?: TlsInspection;
   /** Detected WAF/rate-limit vendor when 403/429 responses occur. */
   wafDetected?: string | null;
+  /** Detected hosting / edge platform profile and adaptive pacing strategy. */
+  hostingProfile?: HostingProfileSummary;
+  /** Present when an anti-bot challenge gate stopped the crawl early (never bypassed). */
+  challengeDetected?: { provider: string; reason: string; url: string } | null;
   /** Remaining frontier queue when a crawl is cancelled (enables resume). */
   remainingQueue?: Array<{ url: string; depth: number; parentPath: string | null }>;
   /** Passive vulnerability & susceptibility indicators (observed client-side vs. inferred server-side). */
@@ -374,6 +389,28 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
   const screenshots: Record<string, string> = {};
   const staticBodies: Record<string, string> = {};
   let cancelled = false;
+  const adaptToHosting = options.adaptToHosting !== false;
+  let detectedHosting: HostingProfile | null = null;
+  let challengeDetected: { provider: string; reason: string; url: string } | null = null;
+  let consecutiveChallenges = 0;
+  let adaptiveDelayMs = 0;
+  let hostingSkippedCount = 0;
+  let preCrawlChallenged = false;
+
+  const abortableSleep = (ms: number): Promise<void> => {
+    if (ms <= 0 || options.signal?.aborted) return Promise.resolve();
+    return new Promise((resolveSleep) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolveSleep();
+      };
+      const timer = setTimeout(() => {
+        options.signal?.removeEventListener("abort", onAbort);
+        resolveSleep();
+      }, ms);
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  };
 
   const recordEndpoints = (items: readonly DiscoveredEndpoint[]): void => {
     for (const item of items) {
@@ -401,12 +438,24 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     if (depth > 0 && !isPathInScope(pathOf(normalized), options.includePaths, options.excludePaths)) {
       return;
     }
+    if (adaptToHosting && depth > 0 && shouldSkipHostingPath(detectedHosting, pathOf(normalized))) {
+      hostingSkippedCount += 1;
+      return;
+    }
     const key = canonicalizeUrl(normalized) ?? normalized;
     if (queued.has(key)) {
       return;
     }
     queued.add(key);
-    queue.push({ url: normalized, depth, parentPath });
+    const shouldPrioritize =
+      adaptToHosting &&
+      detectedHosting !== null &&
+      detectedHosting.prioritizePatterns.some((re) => re.test(pathOf(normalized)));
+    if (shouldPrioritize) {
+      queue.unshift({ url: normalized, depth, parentPath });
+    } else {
+      queue.push({ url: normalized, depth, parentPath });
+    }
   };
 
   const addRoute = (route: DiscoveredRoute): void => {
@@ -694,6 +743,7 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
 
   // Best-effort discovery of robots.txt and sitemap.xml on the target origin.
   const tryDiscoveryFile = async (fileUrl: string): Promise<string | null> => {
+    if (options.signal?.aborted || preCrawlChallenged) return null;
     try {
       const res = await secureFetch(fileUrl, {
         localScope: options.localScope === true,
@@ -705,6 +755,21 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
         userAgent: options.userAgent ?? getClientProfile(options.clientProfile).userAgent,
       });
       checks.push(...res.checks);
+      if (detectedHosting === null) {
+        const probeProfile = detectHostingProfile(res.headers, res.body);
+        if (probeProfile.id !== "origin") {
+          detectedHosting = probeProfile;
+          if (adaptToHosting && probeProfile.politeDelayMs > 0) {
+            adaptiveDelayMs = probeProfile.politeDelayMs;
+          }
+        }
+      }
+      const probeChallenge = detectBotChallenge(res.status, res.headers, res.body);
+      if (probeChallenge.detected) {
+        preCrawlChallenged = true;
+        wafDetected = probeChallenge.provider;
+        return null;
+      }
       if (res.status >= 200 && res.status < 300 && res.body.trim() !== "") {
         return res.body;
       }
@@ -873,6 +938,10 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     if (fetchedPages.has(entry.url)) {
       continue;
     }
+    if (adaptToHosting && entry.depth > 0 && shouldSkipHostingPath(detectedHosting, pathOf(entry.url))) {
+      hostingSkippedCount += 1;
+      continue;
+    }
     fetchedPages.add(entry.url);
     options.onProgress?.({
       pagesCrawled: pages.length,
@@ -880,7 +949,16 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       currentUrl: entry.url,
       routesFound: routes.size,
       resourcesFound: resourceUrls.size,
+      hostingProfileLabel: detectedHosting?.label,
     });
+
+    if (adaptToHosting && adaptiveDelayMs > 0 && pages.length > 0) {
+      await abortableSleep(Math.min(adaptiveDelayMs, 3000));
+      if (options.signal?.aborted) {
+        cancelled = true;
+        break;
+      }
+    }
 
     let data: PageData;
     let durationMs = 0;
@@ -926,13 +1004,56 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       }
       const parsed = parseHtml(result.body, result.url);
       ssrStates.push(...extractSsrState(result.body, result.url));
-      if (result.status === 403 || result.status === 429) {
+
+      // Detect hosting/edge platform on the first response and configure adaptive pacing.
+      if (detectedHosting === null) {
+        detectedHosting = detectHostingProfile(result.headers, result.body);
+        if (adaptToHosting && detectedHosting.politeDelayMs > 0) {
+          adaptiveDelayMs = detectedHosting.politeDelayMs;
+        }
+      }
+
+      // Transparently detect anti-bot / WAF challenge interstitials (never bypass).
+      const challenge = detectBotChallenge(result.status, result.headers, result.body);
+      if (challenge.detected) {
+        consecutiveChallenges += 1;
+        wafDetected = challenge.provider;
+        if (pages.length === 0 || consecutiveChallenges >= 2) {
+          challengeDetected = {
+            provider: challenge.provider,
+            reason: challenge.reason,
+            url: result.url,
+          };
+          data = {
+            url: result.url,
+            body: result.body,
+            status: result.status,
+            title: parsed.title,
+            depth: entry.depth,
+          };
+          pages.push(data);
+          break;
+        }
+      } else {
+        consecutiveChallenges = 0;
+      }
+
+      if (result.status === 403 || result.status === 429 || result.status === 503) {
         const hdrText = JSON.stringify(result.headers).toLowerCase();
         if (/cf-ray|cloudflare/.test(hdrText)) wafDetected = "Cloudflare";
         else if (/x-amzn-waf|awselb/.test(hdrText)) wafDetected = "AWS WAF";
         else if (/akamai/.test(hdrText)) wafDetected = "Akamai";
         else if (result.status === 429) wafDetected = "Rate-limited (429)";
-        await new Promise((r) => setTimeout(r, 250));
+        if (adaptToHosting) {
+          const retryMs = parseRetryAfterMs(result.headers, 6000);
+          adaptiveDelayMs = Math.min(3000, Math.max(adaptiveDelayMs * 2 || 500, retryMs ?? 800));
+          await abortableSleep(retryMs ?? 600);
+        } else {
+          await abortableSleep(250);
+        }
+      } else if (adaptToHosting && durationMs > 4000) {
+        // Gently back off when edge/origin TTFB spikes.
+        adaptiveDelayMs = Math.min(2000, Math.max(adaptiveDelayMs + 250, 500));
       }
       data = {
         url: result.url,
@@ -1136,6 +1257,21 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     headers,
   });
 
+  if (challengeDetected !== null) {
+    findings.push({
+      category: "security-header",
+      severity: "info",
+      title: `Anti-bot challenge detected (${challengeDetected.provider})`,
+      detail: `${challengeDetected.reason} Mapper stopped crawling blocked routes politely and did not attempt to bypass the challenge.`,
+      evidence: challengeDetected.url,
+      redacted: false,
+      reveal: null,
+      sourceUrl: challengeDetected.url,
+      line: null,
+      column: null,
+    });
+  }
+
   const indicators = analyseVulnerabilityIndicators({
     targetUrl: start,
     resources: [...resourceUrls.values()],
@@ -1154,12 +1290,14 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
       attempted: pages.length + errors.length,
       fetched: pages.length,
       failed: errors.length,
-      skipped: 0,
-      capped: !cancelled && queue.length > 0 ? queue.length : 0,
+      skipped: hostingSkippedCount,
+      capped: !cancelled && !challengeDetected && queue.length > 0 ? queue.length : 0,
       cancelled,
       reasons: [
+        ...(challengeDetected ? [`Stopped early: ${challengeDetected.provider} anti-bot challenge detected`] : []),
+        ...(hostingSkippedCount > 0 && detectedHosting ? [`Skipped ${hostingSkippedCount} ${detectedHosting.label} internal noise path(s)`] : []),
         ...(errors.length > 0 ? [`${errors.length} fetches failed or were blocked`] : []),
-        ...(!cancelled && queue.length > 0 ? [`Page limit reached; ${queue.length} queued URLs were not fetched`] : []),
+        ...(!cancelled && !challengeDetected && queue.length > 0 ? [`Page limit reached; ${queue.length} queued URLs were not fetched`] : []),
         ...(cancelled && queue.length > 0 ? [`Crawl cancelled; ${queue.length} queued URLs remain`] : []),
       ],
     },
@@ -1198,6 +1336,16 @@ export async function crawl(startUrl: string, options: CrawlOptions = {}): Promi
     ssrStates: ssrStates.length > 0 ? ssrStates : undefined,
     tls: tlsInfo,
     wafDetected,
+    hostingProfile: detectedHosting
+      ? {
+          id: detectedHosting.id,
+          label: detectedHosting.label,
+          evidence: detectedHosting.evidence,
+          strategySummary: detectedHosting.strategySummary,
+          adapted: adaptToHosting,
+        }
+      : undefined,
+    challengeDetected,
     remainingQueue: cancelled && queue.length > 0 ? queue : undefined,
     indicators: indicators.length > 0 ? indicators : undefined,
     screenshots: Object.keys(screenshots).length > 0 ? screenshots : undefined,

@@ -1,5 +1,13 @@
 # Mapper release notes
 
+## 0.6.2
+
+- Fixed dark/light theme contrast across alert banners, secondary buttons, forms, badges, graphs, and modals.
+- Made **Create Custom Mode** collapsible in the AI Side-Chat **Modes** tab so built-in and custom modes have full room.
+- Hardened the Visual **Offline Sandbox** and Full-Site Cloner: lossless binary asset fetching (`bodyBuffer`), Electron built-in Chromium hydration for SPAs, accurate HTML/CSS/`srcset` rewriting, `mapper-clone://` directory & route sanitization fixes, and clean `previewNetworkLock` / Inspect-mode lifecycle.
+- Expanded passive WordPress reconnaissance with ecosystem signatures (WooCommerce, Elementor, Yoast SEO, Contact Form 7, WPForms, Divi, Jetpack, Wordfence), theme/plugin `?ver=` inventory, and passive posture findings (`X-Pingback`, `xmlrpc.php`, generator version, `/wp-json/wp/v2/users`, `debug.log`).
+- Added adaptive hosting-aware scanning (`hostingProfile.ts`) for Cloudflare, Vercel, Netlify, AWS CloudFront, Akamai, Fastly, Firebase, GitHub Pages, Render, and Fly.io with polite `Retry-After` / slow-TTFB backoff, edge-noise skipping (`/cdn-cgi/*`, `/_next/image*`), and transparent early stop when anti-bot challenges are encountered.
+
 ## 0.6.1
 
 - Overhauled the hidden-by-default BYOK AI Side-Chat with Docked/Wide/Full-Screen layouts, in-drawer Chat/Modes/Configure tabs, 6 built-in defensive & educational modes (including Web Security Mentor for beginners), PGlite-persisted custom modes, AES-256-GCM encrypted local DB API key storage (migration `0013_ai_vault_and_modes.sql`), Custom OpenAI-compatible endpoints, Ollama model auto-discovery, and per-reply Copy / Insert in Report (PDF & Markdown) / Save as Finding Note actions.

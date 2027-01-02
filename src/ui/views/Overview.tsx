@@ -392,9 +392,25 @@ export function Overview({
             </div>
           ) : null}
 
-          {crawl?.tls || crawl?.wafDetected || highFindings.length > 0 ? (
+          {crawl?.challengeDetected ? (
+            <div className="scope-banner" role="status" style={{ marginTop: "0.75rem" }}>
+              <strong>Anti-bot challenge detected ({crawl.challengeDetected.provider})</strong>
+              <p>
+                {crawl.challengeDetected.reason} Mapper stopped crawling blocked routes politely and did not attempt to bypass the challenge.
+              </p>
+            </div>
+          ) : null}
+
+          {crawl?.tls || crawl?.wafDetected || crawl?.hostingProfile || highFindings.length > 0 ? (
             <div className="overview-metric-box" style={{ marginTop: "0.75rem" }}>
               <p className="panel-note">
+                {crawl?.hostingProfile ? (
+                  <>
+                    <strong>Hosting / Edge:</strong> {crawl.hostingProfile.label} ({crawl.hostingProfile.evidence})
+                    {crawl.hostingProfile.adapted ? " · Adaptive pacing active" : ""}
+                    {" · "}
+                  </>
+                ) : null}
                 {crawl?.tls ? (
                   <>
                     <strong>TLS:</strong> {crawl.tls.protocol ?? "—"} · {crawl.tls.cipher ?? "—"} · Issuer:{" "}
@@ -414,13 +430,20 @@ export function Overview({
                   </span>
                 ) : null}
               </p>
+              {crawl?.hostingProfile ? (
+                <p className="panel-note" style={{ marginTop: "0.25rem" }}>
+                  Strategy: {crawl.hostingProfile.strategySummary}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
           {scanning ? (
             <div className="progress-banner" role="status" aria-live="polite">
               <div>
-                <strong>Crawl in progress</strong>
+                <strong>
+                  Crawl in progress{progress?.hostingProfileLabel ? ` · ${progress.hostingProfileLabel}` : ""}
+                </strong>
                 <p className="panel-note">
                   {progress
                     ? `${progress.pagesCrawled} pages crawled · ${progress.queueSize} queued · ${progress.routesFound} routes · ${progress.resourcesFound} resources`

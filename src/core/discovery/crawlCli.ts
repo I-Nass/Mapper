@@ -33,6 +33,7 @@ let input: {
   initialQueue?: Array<{ url: string; depth: number; parentPath: string | null }>;
   maxJsBytes?: number;
   seedUrls?: string[];
+  adaptToHosting?: boolean;
   headers?: Record<string, string>;
   userAgent?: string;
   clientProfile?: import("../net/clientProfiles.ts").ClientProfileId;
@@ -73,6 +74,7 @@ try {
     initialQueue: input.initialQueue,
     maxJsBytes: input.maxJsBytes,
     seedUrls: input.seedUrls,
+    adaptToHosting: input.adaptToHosting,
     headers: input.headers,
     userAgent: input.userAgent,
     clientProfile: input.clientProfile,

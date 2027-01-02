@@ -45,6 +45,7 @@ export function TargetForm({ onStart, onRecordSession, onSendToAi }: TargetFormP
   const [limiterPerMinute, setLimiterPerMinute] = useState<number>(60);
   const [sameOriginOnly, setSameOriginOnly] = useState<boolean>(true);
   const [includeRobotsAndSitemap, setIncludeRobotsAndSitemap] = useState<boolean>(true);
+  const [adaptToHosting, setAdaptToHosting] = useState<boolean>(true);
   const [includePathsText, setIncludePathsText] = useState<string>("");
   const [excludePathsText, setExcludePathsText] = useState<string>("");
   const [maxJsMb, setMaxJsMb] = useState<number>(25);
@@ -84,6 +85,7 @@ export function TargetForm({ onStart, onRecordSession, onSendToAi }: TargetFormP
     if (typeof cfg.limiterPerMinute === "number") setLimiterPerMinute(cfg.limiterPerMinute);
     if (typeof cfg.sameOriginOnly === "boolean") setSameOriginOnly(cfg.sameOriginOnly);
     if (typeof cfg.includeRobotsAndSitemap === "boolean") setIncludeRobotsAndSitemap(cfg.includeRobotsAndSitemap);
+    if (typeof cfg.adaptToHosting === "boolean") setAdaptToHosting(cfg.adaptToHosting);
     if (typeof cfg.includePathsText === "string") setIncludePathsText(cfg.includePathsText);
     if (typeof cfg.excludePathsText === "string") setExcludePathsText(cfg.excludePathsText);
     if (typeof cfg.maxJsMb === "number") setMaxJsMb(cfg.maxJsMb);
@@ -105,6 +107,7 @@ export function TargetForm({ onStart, onRecordSession, onSendToAi }: TargetFormP
         limiterPerMinute,
         sameOriginOnly,
         includeRobotsAndSitemap,
+      adaptToHosting,
         includePathsText,
         excludePathsText,
         maxJsMb,
@@ -207,6 +210,7 @@ export function TargetForm({ onStart, onRecordSession, onSendToAi }: TargetFormP
         limiterPerMinute,
         sameOriginOnly,
         includeRobotsAndSitemap,
+      adaptToHosting,
         includePaths: splitGlobs(includePathsText),
         excludePaths: splitGlobs(excludePathsText),
         maxJsBytes: Math.max(1, Math.min(100, maxJsMb)) * 1_000_000,
@@ -447,6 +451,17 @@ export function TargetForm({ onStart, onRecordSession, onSendToAi }: TargetFormP
                 onChange={(e) => setIncludeRobotsAndSitemap(e.target.checked)}
               />
               <label htmlFor="robots-sitemap-toggle">Fetch robots.txt and sitemap.xml</label>
+            </div>
+            <div className="field-check">
+              <input
+                id="adapt-hosting-toggle"
+                type="checkbox"
+                checked={adaptToHosting}
+                onChange={(e) => setAdaptToHosting(e.target.checked)}
+              />
+              <label htmlFor="adapt-hosting-toggle">
+                Auto-adapt to hosting platform (Cloudflare / Vercel / Netlify / CDN polite pacing &amp; early challenge stop)
+              </label>
             </div>
             <label htmlFor="include-globs">Include path globs (comma or newline separated)</label>
             <input
